@@ -38,12 +38,25 @@ def ramp(start: int = 50, end: int = 900, seconds: int = 1080, step: int = 10) -
         time.sleep(step)
 
 
-def stale_lock(hold_s: int = 1800) -> None:                                # S04
-    """Open a transaction, lock rows, then sit idle: an idle-in-transaction session."""
+def stale_lock(hold_s: int = 1800, rows: int = 1000) -> None:             # S04
+    """Open a transaction, lock rows, then sit idle: an idle-in-transaction session.
+    1,000 of 20,000 rows: the legacy app (5 eps) hits one every ~4 s. With the original 50 rows it
+    hit one only every ~80 s, so the lock signals were too intermittent to diagnose (B1)."""
     import psycopg
     with psycopg.connect(LEGACY_DSN, application_name="injector.stale_lock") as db:
-        db.execute("SELECT * FROM records WHERE id <= 50 FOR UPDATE")
+        db.execute("SELECT * FROM records WHERE id <= %s FOR UPDATE", (rows,))
         time.sleep(hold_s)
+
+
+def schema_drift(fraction: float = 0.3) -> None:                          # S06
+    """A share of new legacy events ships with an unsupported schema_version; they keep failing
+    validation in the modern service until `clear`."""
+    set_control(bad_fraction=fraction)
+
+
+def stall() -> None:                                                       # S08
+    """The modern consumer stops fetching but stays in its group: no errors, lag grows."""
+    set_control(stall=True)
 
 
 def outage(seconds: int = 240, error_class: str = "connection_refused") -> None:   # S05

@@ -40,13 +40,14 @@ flowchart LR
 |---|---|---|
 | legacy app | updates rows, publishes events to ActiveMQ; 5 s `lock_timeout` | runs (verified 2026-10-30), including the injector's rate ramp |
 | batch job | periodic large update (CDC burst source); `burst` triggers an extra run | runs (verified 2026-10-30) |
-| mq-kafka-bridge | ActiveMQ -> Kafka, echo guard on `origin`, **fixed 1 CPU / 512 MB** | legacy->modern lane runs (verified 2026-10-30), survives an ActiveMQ restart; echo guard not exercised; reverse lane planned (B3) |
+| mq-kafka-bridge | ActiveMQ -> Kafka, echo guard on `origin`, **fixed 0.15 CPU / 512 MB** (calibrated for S03) | legacy->modern lane runs (verified 2026-10-30), survives an ActiveMQ restart; echo guard unit-tested, not exercised live; reverse lane planned (B3) |
 | Debezium CDC | legacy DB -> Kafka topic `cdc.public.records` (one-way) | runs (verified 2026-10-30): 20,000-row snapshot + live changes |
 | modern service | consumes bridge events and CDC, upserts modern DB, DLQs failures | runs (verified 2026-10-30), including the DLQ path and fault switches |
 | monitor | read-only collector: legacy DB stats (`pg_stat_activity`, `pg_stat_user_tables`) and Debezium lag (Jolokia) -> telemetry | runs (verified 2026-10-30) |
 | fault injector | host-side CLI + `telemetry/control.json` runtime switches | every fault has run (`make fault-smoke`) |
 | triage agent | reads a `Snapshot`, returns a `Diagnosis` | rules/naive tested; LLM untested live |
-| eval harness | replays snapshots, scores diagnoses | built, tested |
+| eval harness | replays snapshots, scores diagnoses; `report`, `robustness` | built, tested |
+| executor (tier 3) | guards, promotion/demotion, kill switch, audit log for dead-letter replay | built, tested, **dry run only** (no Kafka replay wired) |
 
 ## Design decisions that matter
 - **Bidirectional but asymmetric (by design; only the legacy->modern lane is built).** Legacy->modern is the heavy lane (more event types); modern->legacy will be light (few event types, backlog B3). This mirrors strangler-fig migrations.

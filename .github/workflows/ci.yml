@@ -7,7 +7,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: {python-version: "3.12"}
-      - run: pip install -e ".[dev]"
+      - run: pip install -e ".[dev,services]"   # services: unit tests use the client libs (no broker)
       - run: pytest -q
       - run: triage-lab gen-snapshots
       # Regression guard on the scenarios the rules agent was written against (S06-S10 are

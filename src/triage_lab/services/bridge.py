@@ -80,11 +80,12 @@ def main() -> None:
         # redelivers the unacked messages (at-least-once; the modern consumer is idempotent).
         if bridge.failed or not conn.is_connected():
             raise SystemExit("bridge: forwarding failed or STOMP disconnected, exiting")
-        deadline = time.time() + 10
-        while time.time() < deadline:   # serve delivery callbacks promptly, otherwise the measured
-            producer.poll(0.1)          # send latency includes the idle gap until the next message
+        started, sent0 = time.time(), bridge.sent
+        while time.time() < started + 10:   # serve delivery callbacks promptly, otherwise the
+            producer.poll(0.1)              # send latency includes the idle gap until the next message
         tel.emit(queue_depth=queue_depth(), bridge_cpu_throttle_ratio=cpu_throttle_ratio(),
-                 bridge_send_latency_ms_p95=p95(bridge.latencies))
+                 bridge_send_latency_ms_p95=p95(bridge.latencies),
+                 bridge_throughput_eps=(bridge.sent - sent0) / (time.time() - started))
         bridge.latencies.clear()
 
 

@@ -127,7 +127,8 @@ services:
     depends_on: *app-deps
     restart: on-failure
     volumes: ["./telemetry:/telemetry"]
-    environment: {<<: *app-env, IDEMPOTENT: "true", TELEMETRY_PATH: /telemetry/modern.jsonl}
+    environment: {<<: *app-env, IDEMPOTENT: "${MODERN_IDEMPOTENT:-true}",   # false for live S05-B
+                  TELEMETRY_PATH: /telemetry/modern.jsonl}
 
   monitor:     # read-only collector: legacy DB stats + Debezium lag -> telemetry (not an agent)
     build: .

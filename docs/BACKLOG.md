@@ -36,12 +36,16 @@
   - [ ] Facts are static per snapshot and `record` keeps the last emitted value; `top_writer` can
         change over a recording. Record windows that end at the evaluation time, or add
         `--facts-at`.
-- [ ] **B6. Eval hardening:** noise sweeps, dropped samples, held-out scenarios, precision penalty
-      for over-citation, per-scenario report (`results/REPORT.md`).
-- [ ] **B7. Feedback loop:** labels table + metrics aggregation (accuracy, false-positive rate,
-      coverage, time-to-triage). Check labeling bias.
-- [ ] **B8. Graduated-autonomy sandbox** (`executor/`): dead-letter replay behind guards, audit log,
-      kill switch, promote/demote logic. See `docs/AUTONOMY.md`.
+- [x] **B6. Eval hardening:** noise sweeps and dropped samples (`triage-lab robustness`), held-out
+      scenarios (S06, S08, S10), precision penalty for over-citation, `evidence_departed` for lead
+      time, per-scenario report (`triage-lab report` -> `results/REPORT.md`).
+- [x] **B7. Feedback loop:** `triage-lab report`: root-cause and action accuracy, false-positive
+      rate (benign controls), miss rate, coverage, hard fails and a confusion table, split into
+      in-sample vs held-out because the labels and the rules agent share an author (labeling bias).
+      Not done: time-to-triage (needs a watch mode, B12) and labels from a second person.
+- [x] **B8. Graduated-autonomy sandbox** (`executor/`): dead-letter replay behind six guards, audit
+      log, kill switch, promote/demote logic, `triage-lab autonomy-demo`. Dry run only: the replay
+      itself is not wired to Kafka. See `docs/AUTONOMY.md`.
 - [ ] **B9. Demo:** short terminal recording of inject -> diagnose -> score.
 - [ ] **B10. CI:** push to GitHub, confirm `.github/workflows/ci.yml` passes (never run).
 - [ ] **B11. Publish:** complete `docs/PUBLISHING-CHECKLIST.md`, pick a license.

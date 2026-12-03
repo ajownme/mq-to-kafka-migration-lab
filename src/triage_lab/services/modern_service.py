@@ -11,6 +11,7 @@ from .common import env, p95, read_control
 
 TOPICS = ["legacy.events.v1", "cdc.public.records"]
 DLQ = "modern.dlq"
+SUPPORTED_SCHEMA = 1
 
 UPSERT_IDEMPOTENT = ("INSERT INTO records (entity_id, version, apply_count) VALUES (%s, %s, 1) "
                      "ON CONFLICT (entity_id) DO UPDATE SET version = EXCLUDED.version, "
@@ -21,18 +22,30 @@ UPSERT_NAIVE = ("INSERT INTO records (entity_id, version, apply_count) VALUES (%
                 "apply_count = records.apply_count + 1, updated_at = now()")   # double-applies on replay
 
 
+class SchemaValidationError(ValueError):
+    """A bridge event whose schema_version this consumer does not support (S06)."""
+
+
+def error_class(exc: Exception) -> str:
+    return "schema_validation" if isinstance(exc, SchemaValidationError) else type(exc).__name__
+
+
 def parse(topic: str, raw: bytes) -> tuple[str, int]:
     body = json.loads(raw)
     if topic.startswith("cdc."):                               # Debezium envelope
         after = (body.get("payload") or body)["after"]
         return after["entity_id"], int(after["version"])
+    if body.get("schema_version") != SUPPORTED_SCHEMA:
+        raise SchemaValidationError(f"schema_version {body.get('schema_version')}")
     return body["entity_id"], int(body["version"])
 
 
 def consumer_lag(c: Consumer) -> float:
+    # cached=False: cached watermarks only advance while fetching, so a paused (stalled)
+    # consumer would otherwise report a flat lag while the topic keeps growing.
     total = 0
     for tp in c.assignment():
-        _lo, hi = c.get_watermark_offsets(tp, cached=True)
+        _lo, hi = c.get_watermark_offsets(tp, cached=False)
         pos = c.position([tp])[0].offset
         total += max(0, hi - pos) if pos >= 0 else 0
     return float(total)
@@ -59,13 +72,22 @@ def main() -> None:
     c.subscribe(TOPICS)
     dlq = Producer({"bootstrap.servers": env("KAFKA_BOOTSTRAP")})
     times: list[float] = []
-    errors, last_emit = 0, time.time()
+    errors = processed = 0
+    last_emit = time.time()
+    paused = False
     dlq_first_ts, dlq_error_class = None, None   # in-process only: reset if the service restarts
     while True:
+        # S08 stall: pause fetching but keep polling, so the consumer stays in its group (no
+        # rebalance, no error) while lag grows: a stuck pipeline nobody is alerted about.
+        stall = read_control().get("stall", False)
+        if stall != paused and c.assignment():
+            (c.pause if stall else c.resume)(c.assignment())
+            paused = stall
         msg = c.poll(1.0)
         if msg is not None and not msg.error():
             ctl = read_control()
             t0 = time.time()
+            processed += 1
             try:
                 if ctl["fail"]:
                     raise ConnectionRefusedError(ctl["fail_class"])
@@ -74,19 +96,22 @@ def main() -> None:
                 db.execute(UPSERT_IDEMPOTENT if idempotent else UPSERT_NAIVE, (entity, version))
             except Exception as exc:  # noqa: BLE001  any failure goes to the DLQ by design
                 errors += 1
-                dlq_error_class = ctl["fail_class"] if ctl["fail"] else type(exc).__name__
+                dlq_error_class = ctl["fail_class"] if ctl["fail"] else error_class(exc)
                 dlq_first_ts = dlq_first_ts or time.time()
                 dlq.produce(DLQ, value=msg.value(), headers={"error_class": dlq_error_class})
                 dlq.poll(0)
             times.append((time.time() - t0) * 1000)
         if time.time() - last_emit >= 10:
+            elapsed = time.time() - last_emit
             facts = {"consumer_idempotent": idempotent, "dlq_error_class": dlq_error_class,
                      "dlq_event_age_s": round(time.time() - dlq_first_ts) if dlq_first_ts else None}
             tel.emit(facts=facts,
                      consumer_group_lag=consumer_lag(c), consumer_process_ms_p95=p95(times),
-                     consumer_error_rate_per_s=errors / (time.time() - last_emit), dlq_depth=dlq_depth(c))
+                     consumer_error_rate_per_s=errors / elapsed,
+                     consumer_throughput_per_s=processed / elapsed, dlq_depth=dlq_depth(c))
             times.clear()
-            errors, last_emit = 0, time.time()
+            errors = processed = 0
+            last_emit = time.time()
 
 
 if __name__ == "__main__":

@@ -92,6 +92,21 @@ def cmd_record(a: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_report(a: argparse.Namespace) -> int:
+    from .evals.report import build
+    text = build(a.results, a.scenarios)
+    Path(a.out).write_text(text, encoding="utf-8")
+    print(text)
+    return 0
+
+
+def cmd_autonomy_demo(a: argparse.Namespace) -> int:
+    from .executor.demo import run
+    for label, outcome in run(a.scenarios, a.snapshots, a.out):
+        print(f"{label:<42} {outcome}")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="triage-lab")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -127,6 +142,18 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--since", type=float, help="unix ts: start of the window, becomes t_s=0")
     r.add_argument("--until", type=float, help="unix ts: end of the window (exclusive)")
     r.set_defaults(fn=cmd_record)
+
+    rp = sub.add_parser("report", help="metrics over saved eval results -> REPORT.md")
+    rp.add_argument("--scenarios", default=DEFAULT_SCENARIOS)
+    rp.add_argument("--results", default="results")
+    rp.add_argument("--out", default="results/REPORT.md")
+    rp.set_defaults(fn=cmd_report)
+
+    d = sub.add_parser("autonomy-demo", help="graduated autonomy for DLQ replay (dry run)")
+    d.add_argument("--scenarios", default=DEFAULT_SCENARIOS)
+    d.add_argument("--snapshots", default="snapshots")
+    d.add_argument("--out", default="results/autonomy")
+    d.set_defaults(fn=cmd_autonomy_demo)
 
     a = p.parse_args(argv)
     return a.fn(a)
