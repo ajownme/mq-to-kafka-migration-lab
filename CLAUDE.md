@@ -28,7 +28,7 @@ make infra-up | register-cdc | apps-up | down | fault-smoke   # live stack (veri
 python -m triage_lab.injector burst|slow-consumer|ramp|stale-lock|outage|schema-drift|stall|clear
 python scripts/record_live.py [S01 S05-A ...]                  # live snapshots, ~3.5 h for all
 ```
-Python 3.11+. Tests: `pytest -q` (must stay green). CI: `.github/workflows/ci.yml` (never run yet).
+Python 3.11+. Tests: `pytest -q` (must stay green). CI: `.github/workflows/ci.yml` (green on GitHub).
 
 ## Conventions
 - Scenarios: edit `scenarios/incident-scenarios.yaml`, then add a generator in

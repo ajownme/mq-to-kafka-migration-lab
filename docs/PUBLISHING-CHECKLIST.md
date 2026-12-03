@@ -18,5 +18,5 @@ This is a practical checklist, not legal advice. When in doubt, ask a lawyer or 
 - [ ] Remove `# UNVERIFIED` markers only for things that have actually been run.
 - [x] `README.md` status table matches reality.
 - [x] Pick a license (MIT or Apache-2.0 are common) and add `LICENSE`.
-- [ ] CI is green on GitHub.
+- [x] CI is green on GitHub.
 - [ ] Fresh-clone test: `git clone`, `make install`, `make test`, `make eval` work in under 5 minutes.
