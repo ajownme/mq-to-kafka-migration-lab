@@ -1,0 +1,88 @@
+"""Modern consumer: reads bridge events + Debezium CDC, upserts the modern DB, DLQs failures.
+Consume + upsert run on the live stack (B1). DLQ path and control.json fault switches: UNVERIFIED."""
+import json
+import time
+
+import psycopg
+from confluent_kafka import Consumer, KafkaException, Producer, TopicPartition
+
+from ..telemetry.emitter import Telemetry
+from .common import env, p95, read_control
+
+TOPICS = ["legacy.events.v1", "cdc.public.records"]
+DLQ = "modern.dlq"
+
+UPSERT_IDEMPOTENT = ("INSERT INTO records (entity_id, version, apply_count) VALUES (%s, %s, 1) "
+                     "ON CONFLICT (entity_id) DO UPDATE SET version = EXCLUDED.version, "
+                     "apply_count = records.apply_count + 1, updated_at = now() "
+                     "WHERE records.version < EXCLUDED.version")
+UPSERT_NAIVE = ("INSERT INTO records (entity_id, version, apply_count) VALUES (%s, %s, 1) "
+                "ON CONFLICT (entity_id) DO UPDATE SET version = EXCLUDED.version, "
+                "apply_count = records.apply_count + 1, updated_at = now()")   # double-applies on replay
+
+
+def parse(topic: str, raw: bytes) -> tuple[str, int]:
+    body = json.loads(raw)
+    if topic.startswith("cdc."):                               # Debezium envelope
+        after = (body.get("payload") or body)["after"]
+        return after["entity_id"], int(after["version"])
+    return body["entity_id"], int(body["version"])
+
+
+def consumer_lag(c: Consumer) -> float:
+    total = 0
+    for tp in c.assignment():
+        _lo, hi = c.get_watermark_offsets(tp, cached=True)
+        pos = c.position([tp])[0].offset
+        total += max(0, hi - pos) if pos >= 0 else 0
+    return float(total)
+
+
+def dlq_depth(c: Consumer) -> float:
+    """The DLQ topic is only auto-created on the first failure; until then its depth is 0."""
+    try:
+        lo, hi = c.get_watermark_offsets(TopicPartition(DLQ, 0), cached=False)
+    except KafkaException:
+        return 0.0
+    return float(hi - lo)
+
+
+def main() -> None:
+    tel = Telemetry(env("TELEMETRY_PATH", "/telemetry/modern.jsonl"), "modern")
+    idempotent = env("IDEMPOTENT", "true").lower() == "true"
+    db = psycopg.connect(env("MODERN_DSN"), autocommit=True)
+    # The CDC topic only appears once the Debezium connector is registered; re-check for it every
+    # 10 s instead of librdkafka's 5 min default so a late registration is picked up promptly.
+    c = Consumer({"bootstrap.servers": env("KAFKA_BOOTSTRAP"), "group.id": "modern-service",
+                  "auto.offset.reset": "earliest", "enable.auto.commit": True,
+                  "topic.metadata.refresh.interval.ms": 10000})
+    c.subscribe(TOPICS)
+    dlq = Producer({"bootstrap.servers": env("KAFKA_BOOTSTRAP")})
+    times: list[float] = []
+    errors, last_emit = 0, time.time()
+    while True:
+        msg = c.poll(1.0)
+        if msg is not None and not msg.error():
+            ctl = read_control()
+            t0 = time.time()
+            try:
+                if ctl["fail"]:
+                    raise ConnectionRefusedError(ctl["fail_class"])
+                time.sleep(ctl["extra_latency_ms"] / 1000)
+                entity, version = parse(msg.topic(), msg.value())
+                db.execute(UPSERT_IDEMPOTENT if idempotent else UPSERT_NAIVE, (entity, version))
+            except Exception as exc:  # noqa: BLE001  any failure goes to the DLQ by design
+                errors += 1
+                dlq.produce(DLQ, value=msg.value(), headers={"error_class": ctl["fail_class"]
+                            if ctl["fail"] else type(exc).__name__})
+                dlq.poll(0)
+            times.append((time.time() - t0) * 1000)
+        if time.time() - last_emit >= 10:
+            tel.emit(consumer_group_lag=consumer_lag(c), consumer_process_ms_p95=p95(times),
+                     consumer_error_rate_per_s=errors / (time.time() - last_emit), dlq_depth=dlq_depth(c))
+            times.clear()
+            errors, last_emit = 0, time.time()
+
+
+if __name__ == "__main__":
+    main()

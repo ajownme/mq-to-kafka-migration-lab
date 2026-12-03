@@ -1,0 +1,16 @@
+{
+  "name": "legacy-cdc",
+  "config": {
+    "connector.class": "io.debezium.connector.postgresql.PostgresConnector",
+    "database.hostname": "legacy-db",
+    "database.port": "5432",
+    "database.user": "legacy",
+    "database.password": "legacy",
+    "database.dbname": "legacy",
+    "topic.prefix": "cdc",
+    "table.include.list": "public.records",
+    "plugin.name": "pgoutput",
+    "slot.name": "legacy_cdc",
+    "publication.autocreate.mode": "filtered"
+  }
+}

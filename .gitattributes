@@ -1,0 +1,2 @@
+# LF everywhere: files are used inside Linux containers and CI, even when edited on Windows.
+* text=auto eol=lf

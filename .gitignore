@@ -1,0 +1,11 @@
+__pycache__/
+*.egg-info/
+.venv/
+.pytest_cache/
+.ruff_cache/
+.env
+snapshots/
+results/
+telemetry/*.jsonl
+.DS_Store
+telemetry/control.json
