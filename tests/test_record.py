@@ -25,3 +25,24 @@ def test_record_takes_emitted_facts_and_cli_overrides(tmp_path):
     snap = record_snapshot([a], "LIVE-2", {"consumer_idempotent": "false"})
     assert snap.facts == {"consumer_idempotent": "false", "dlq_error_class": "connection_refused"}
     assert all("facts" not in s for s in snap.samples)
+
+
+def test_upto_shows_facts_as_of_that_time(tmp_path):
+    a = tmp_path / "a.jsonl"
+    a.write_text("\n".join(json.dumps(x) for x in [
+        {"ts": 0.0, "component": "monitor", "signals": {"q": 1}, "facts": {"top_writer": "legacy.app"}},
+        {"ts": 120.0, "component": "monitor", "signals": {"q": 2},
+         "facts": {"top_writer": "legacy.batch_job"}},
+        {"ts": 600.0, "component": "monitor", "signals": {"q": 3}, "facts": {"top_writer": "legacy.app"}}]))
+    snap = record_snapshot([a], "LIVE-3", {"maintenance_window": True})
+    assert snap.upto(60).facts == {"top_writer": "legacy.app", "maintenance_window": True}
+    assert snap.upto(300).facts["top_writer"] == "legacy.batch_job"
+    assert snap.upto(900).facts["top_writer"] == "legacy.app"
+
+
+def test_record_window_rebases_time(tmp_path):
+    a = tmp_path / "a.jsonl"
+    a.write_text("\n".join(json.dumps({"ts": t, "component": "x", "signals": {"q": t}})
+                           for t in (100.0, 150.0, 200.0, 260.0)))
+    snap = record_snapshot([a], "LIVE-4", since=150.0, until=260.0)
+    assert [s["t_s"] for s in snap.samples] == [0, 50]

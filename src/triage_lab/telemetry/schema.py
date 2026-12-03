@@ -20,9 +20,17 @@ class Snapshot:
 
     # ---- slicing -------------------------------------------------------------------------
     def upto(self, t_s: float) -> Snapshot:
-        """What the agent would have seen if asked at time t_s."""
+        """What the agent would have seen if asked at time t_s. Recorded snapshots carry
+        meta.fact_history, so facts are as they were at t_s, not at the end of the recording."""
         kept = [s for s in self.samples if s["t_s"] <= t_s]
-        return Snapshot(self.scenario_id, kept, dict(self.facts), dict(self.meta))
+        facts = dict(self.facts)
+        if "fact_history" in self.meta:
+            facts = {}
+            for h in self.meta["fact_history"]:
+                if h["t_s"] <= t_s:
+                    facts.update(h["facts"])
+            facts.update(self.meta.get("fact_overrides", {}))
+        return Snapshot(self.scenario_id, kept, facts, dict(self.meta))
 
     @property
     def now_s(self) -> float:

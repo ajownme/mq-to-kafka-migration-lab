@@ -4,7 +4,8 @@ A synthetic, open-source lab that reproduces the hard parts of **modernizing a l
 events**, and a **read-only AI triage agent** that is scored, not just demoed.
 
 - A legacy stack (ActiveMQ + a relational DB + a heavy batch job) and a modern stack (Kafka +
-  service + DB), joined by a **bidirectional MQ-Kafka bridge** and **CDC** (Debezium).
+  service + DB), joined by an **MQ-Kafka bridge** (legacy -> modern today; the lighter reverse lane
+  is planned) and **CDC** (Debezium).
 - A **fault injector** that causes the incidents real systems have: write bursts, slow consumers,
   capacity saturation on fixed-size containers, stale DB locks, dead letters.
 - A **triage agent** (tier 2: it diagnoses and recommends; it cannot act) and an **eval harness**

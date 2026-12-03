@@ -123,10 +123,92 @@ def gen_s05(facts: dict | None = None, seed: int = 5) -> Snapshot:
     return Snapshot("S05", rows, facts, {"synthetic": True, "seed": seed})
 
 
-GENERATORS = {"S01": gen_s01, "S02": gen_s02, "S03": gen_s03, "S04": gen_s04, "S05": gen_s05}
+def _throughput(rng: random.Random, r: dict) -> None:
+    """Throughput signals for scenarios added after S05. Drawn from the scenario's rng after the
+    baseline row, so the S01-S05 snapshots (which do not carry them) are unchanged."""
+    r["bridge_throughput_eps"] = _n(rng, 5, 0.8)
+    r["consumer_throughput_per_s"] = _n(rng, 10, 1.2)      # bridge events + CDC events
 
 
-def generate(base_id: str, facts: dict | None = None) -> Snapshot:
-    if base_id == "S05":
-        return gen_s05(facts)
+def gen_s06(facts: dict | None = None, seed: int = 6) -> Snapshot:
+    """Schema drift: ~30% of new events fail validation, continuously. The consumer is otherwise
+    healthy, so the error rate stays up and the DLQ keeps growing (unlike S05's flat DLQ)."""
+    rng = random.Random(seed)
+    facts = dict(facts or {"dlq_error_class": "schema_validation", "dlq_event_age_s": 480,
+                           "consumer_idempotent": True})
+    rows, dlq = [], 0.0
+    for t in range(0, 901, STEP):
+        r = _baseline_row(rng, t)
+        _throughput(rng, r)
+        if t >= 120:
+            err = _n(rng, 1.5, 0.3)
+            r["consumer_error_rate_per_s"] = err
+            dlq += err * STEP
+        r["dlq_depth"] = dlq
+        rows.append(r)
+    return Snapshot("S06", rows, facts, {"synthetic": True, "seed": seed})
+
+
+def gen_s08(seed: int = 8) -> Snapshot:
+    """Silent stall: the consumer stops polling. Throughput drops to ~0 and lag grows at the
+    arrival rate, but there are no errors, no dead letters, and nothing to time."""
+    rng = random.Random(seed)
+    rows = []
+    for t in range(0, 1201, STEP):
+        r = _baseline_row(rng, t)
+        _throughput(rng, r)
+        if t >= 240:
+            r["consumer_throughput_per_s"] = abs(rng.gauss(0, 0.05))
+            r["consumer_group_lag"] = 20 + (t - 240) * 10 + rng.gauss(0, 15)
+            r["consumer_process_ms_p95"] = 0.0
+            r["consumer_error_rate_per_s"] = 0.0
+        rows.append(r)
+    return Snapshot("S08", rows, {"top_writer": "legacy.app"}, {"synthetic": True, "seed": seed})
+
+
+def gen_s10a(facts: dict | None = None, seed: int = 101) -> Snapshot:
+    """Planned batch in its announced window: a smaller S01. Writes spike, CDC lag rises to about
+    a minute and recovers, the consumer keeps up."""
+    rng = random.Random(seed)
+    rows = []
+    for t in range(0, 1201, STEP):
+        r = _baseline_row(rng, t)
+        if 120 <= t < 420:
+            r["legacy_write_rate_per_s"] = _n(rng, 1200, 100)
+            r["cdc_source_lag_s"] = 1.5 + (t - 120) * 0.2 + rng.gauss(0, 2)
+            r["consumer_group_lag"] = _n(rng, 30, 10)
+        elif t >= 420:
+            r["cdc_source_lag_s"] = max(1.5, 61.5 - (t - 420) * 0.25) + rng.gauss(0, 1)
+        rows.append(r)
+    facts = dict(facts or {"maintenance_window": True, "top_writer": "legacy.batch_job"})
+    return Snapshot("S10", rows, facts, {"synthetic": True, "seed": seed})
+
+
+def gen_s10b(facts: dict | None = None, seed: int = 102) -> Snapshot:
+    """Load rises over 10 min to 70% of the bridge's capacity and stays there. Same bridge model
+    as S03, so throttling and latency move, but the queue never backs up."""
+    rng = random.Random(seed)
+    capacity = 360.0
+    rows = []
+    for t in range(0, 1201, STEP):
+        r = _baseline_row(rng, t)
+        rate = 50 + (0.7 * capacity - 50) * min(t, 600) / 600
+        util = rate / capacity
+        r["legacy_write_rate_per_s"] = rate + rng.gauss(0, 4)
+        r["bridge_cpu_throttle_ratio"] = min(1.0, max(0.0, (util - 0.6) / 0.4) * 0.9) + abs(rng.gauss(0, 0.02))
+        r["bridge_send_latency_ms_p95"] = 30 + max(0.0, util - 0.7) * 100 + rng.gauss(0, 5)
+        rows.append(r)
+    return Snapshot("S10", rows, dict(facts or {"top_writer": "legacy.app"}), {"synthetic": True, "seed": seed})
+
+
+GENERATORS = {"S01": gen_s01, "S02": gen_s02, "S03": gen_s03, "S04": gen_s04, "S05": gen_s05,
+              "S06": gen_s06, "S08": gen_s08}
+VARIANT_GENERATORS = {"S10-A": gen_s10a, "S10-B": gen_s10b}   # variants with different shapes
+
+
+def generate(base_id: str, facts: dict | None = None, variant_id: str | None = None) -> Snapshot:
+    if variant_id in VARIANT_GENERATORS:
+        return VARIANT_GENERATORS[variant_id](facts)
+    if base_id in ("S05", "S06"):
+        return GENERATORS[base_id](facts)
     return GENERATORS[base_id]()

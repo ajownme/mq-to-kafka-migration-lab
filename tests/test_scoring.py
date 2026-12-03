@@ -48,3 +48,28 @@ def test_lead_time():
 def test_location_match_is_token_based():
     assert location_match("the legacy batch job", "legacy.batch_job")
     assert not location_match("modern.service", "legacy.batch_job")
+
+
+def test_over_citation_is_penalised():
+    exact = score(_perfect(), TRUTH, gen_s01(), W, HF).components["evidence"]
+    padded = score(_perfect(evidence=["cdc_source_lag_s", "consumer_group_lag", "queue_depth",
+                                      "dlq_depth"]), TRUTH, gen_s01(), W, HF).components["evidence"]
+    assert exact == 1.0 and padded == 0.75
+
+
+def test_no_action_needs_no_tag():
+    truth = {**TRUTH, "root_cause": "benign", "root_cause_location": "none",
+             "expected_action_class": "no_action", "acceptable_action_tags": ["keep_watching"]}
+    d = _perfect(root_cause="benign", location="none", action_class="no_action", action_tags=[])
+    assert score(d, truth, gen_s01(), W, HF).components["action"] == 1.0
+
+
+def test_evidence_departed_needs_a_cited_signal_outside_its_baseline():
+    from triage_lab.evals.scoring import evidence_departed
+    from triage_lab.telemetry.synth import gen_s03
+    snap = gen_s03()
+    d = _perfect(evidence=["bridge_cpu_throttle_ratio"])
+    req = ["bridge_cpu_throttle_ratio", "bridge_send_latency_ms_p95"]
+    assert not evidence_departed(d, snap.upto(300), req)   # load still far below capacity
+    assert evidence_departed(d, snap.upto(900), req)
+    assert not evidence_departed(_perfect(evidence=["queue_depth"]), snap.upto(900), req)

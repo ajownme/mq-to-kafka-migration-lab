@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "strangler-triage-lab"
 version = "0.1.0"
-description = "Synthetic legacy-modernization lab: bidirectional event bridge, CDC, a read-only AI triage agent, and an eval harness"
+description = "Synthetic legacy-modernization lab: MQ-Kafka event bridge, CDC, a read-only AI triage agent, and an eval harness"
 requires-python = ">=3.11"
 dependencies = ["pyyaml>=6.0"]
 

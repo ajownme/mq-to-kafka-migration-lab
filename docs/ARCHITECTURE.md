@@ -49,7 +49,7 @@ flowchart LR
 | eval harness | replays snapshots, scores diagnoses | built, tested |
 
 ## Design decisions that matter
-- **Bidirectional but asymmetric.** Legacy->modern is the heavy lane (more event types); modern->legacy is light (few event types). This mirrors strangler-fig migrations.
+- **Bidirectional but asymmetric (by design; only the legacy->modern lane is built).** Legacy->modern is the heavy lane (more event types); modern->legacy will be light (few event types, backlog B3). This mirrors strangler-fig migrations.
 - **Fixed capacity, no autoscaling.** Container CPU/memory limits are hard, so load bursts cause realistic breakage instead of the platform quietly absorbing them.
 - **Origin on every event** (`origin`, `event_id`, `version`) from day one. It enables echo-loop prevention and write-conflict triage once both lanes exist.
 - **Two modes.** *Live*: real containers, telemetry written as JSONL. *Replay*: recorded or synthetic `Snapshot` files, so reviewers can run the evals in seconds with no infrastructure.

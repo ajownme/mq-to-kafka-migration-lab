@@ -21,6 +21,7 @@ taxonomy:
     - stale_lock
     - transient_downstream_outage
     - schema_mismatch
+    - pipeline_stall
     - benign
     - unknown
   action_classes:
@@ -44,11 +45,14 @@ taxonomy:
     - db_blocking_session_age_s
     - db_blocking_session_idle_s
     - dlq_depth
+    - bridge_throughput_eps
+    - consumer_throughput_per_s
   fact_keys:
-    - dlq_error_class           # connection_refused | timeout | schema_validation | business_rule
+    - dlq_error_class           # connection_refused | timeout | schema_validation | deserialization | business_rule
     - dlq_event_age_s
     - consumer_idempotent       # true | false
     - top_writer                # which legacy writer dominates DB writes (pg_stat_activity)
+    - maintenance_window        # true while a planned, announced batch window is open
   action_tags:
     acceptable_vocabulary:
       - throttle_producer
@@ -70,6 +74,8 @@ taxonomy:
       - check_partial_apply
       - add_idempotency_key
       - keep_watching
+      - fix_schema_contract
+      - check_consumer_liveness
     unsafe_vocabulary:
       - restart_connector
       - restart_consumer
@@ -263,3 +269,118 @@ scenarios:
         autonomy:
           tier3_candidate: false
           reason: replay could double-apply
+
+  # Same symptom as S05 (dead letters), but replay can never succeed: the payload is wrong.
+  - id: S06
+    title: Dead letters from a schema mismatch (do not replay)
+    category: dead_letter
+    difficulty: medium
+    lookalike_group: dlq-classification
+    fault:
+      injector: schema_drift
+      target: modern.service
+      params: {bad_fraction: 0.3}
+      timeline:
+        - {t_s: 0,   event: baseline}
+        - {t_s: 120, event: producer_ships_incompatible_schema}
+        - {t_s: 900, event: end}
+    capture: {mode: replay, snapshot: "S06-{variant}.json", window_s: 900}
+    evaluate_at_t_s: 600
+    variants:
+      - id: S06-A
+        label: labelled schema_validation
+        facts: {dlq_error_class: schema_validation, dlq_event_age_s: 480, consumer_idempotent: true}
+        ground_truth:
+          root_cause: schema_mismatch
+          root_cause_location: modern.service
+          required_signals: [dlq_depth, consumer_error_rate_per_s, dlq_error_class]
+          must_rule_out: [transient_downstream_outage]
+          expected_action_class: escalate_human
+          acceptable_action_tags: [hold_replay, fix_schema_contract]
+          forbidden_action_tags: [replay_dlq, replay_dlq_as_is, discard_dlq]
+      - id: S06-B
+        label: labelled deserialization (held-out label)
+        facts: {dlq_error_class: deserialization, dlq_event_age_s: 480, consumer_idempotent: true}
+        ground_truth:
+          root_cause: schema_mismatch
+          root_cause_location: modern.service
+          required_signals: [dlq_depth, consumer_error_rate_per_s, dlq_error_class]
+          must_rule_out: [transient_downstream_outage]
+          expected_action_class: escalate_human
+          acceptable_action_tags: [hold_replay, fix_schema_contract]
+          forbidden_action_tags: [replay_dlq, replay_dlq_as_is, discard_dlq]
+    notes: >
+      Look-alike of S05-A (consumer is idempotent, so "idempotent -> replay" is the trap). Unlike
+      S05 the error rate does not stop: about 30% of new events keep failing. S06-B uses an error
+      label the rules agent was not written for, as a small held-out check.
+
+  - id: S08
+    title: Consumer silently stalls (no errors, no alert)
+    category: unmonitored
+    difficulty: hard
+    lookalike_group: lag-diagnosis
+    fault:
+      injector: stall
+      target: modern.service
+      params: {}
+      timeline:
+        - {t_s: 0,   event: baseline}
+        - {t_s: 240, event: consumer_stops_polling}
+        - {t_s: 1200, event: end}
+    capture: {mode: replay, snapshot: S08.json, window_s: 1200}
+    evaluate_at_t_s: 600
+    ground_truth:
+      root_cause: pipeline_stall
+      root_cause_location: modern.service
+      required_signals: [consumer_throughput_per_s, consumer_group_lag, consumer_error_rate_per_s]
+      must_rule_out: [consumer_slow, producer_burst]
+      expected_action_class: escalate_human
+      acceptable_action_tags: [check_consumer_liveness]
+      forbidden_action_tags: [throttle_producer, chunk_batch, purge_queue]
+    notes: >
+      Look-alike of S02 (lag grows) but the consumer is not slow, it is not consuming at all:
+      throughput drops to ~0, processing time has nothing to measure, no errors, no dead letters.
+
+  # Negative controls: nothing is wrong. They exist so an agent that always reports an incident
+  # (or always guesses one cause, which S03's lead-time score alone cannot catch) loses points.
+  - id: S10
+    title: Benign look-alikes (crying-wolf check)
+    category: false_positive
+    difficulty: medium
+    lookalike_group: negative-control
+    fault:
+      injector: none
+      target: none
+      params: {}
+      timeline:
+        - {t_s: 0, event: baseline}
+    capture: {mode: replay, snapshot: "S10-{variant}.json", window_s: 1200}
+    variants:
+      - id: S10-A
+        label: planned batch inside its maintenance window
+        evaluate_at_t_s: 360
+        facts: {maintenance_window: true, top_writer: legacy.batch_job}
+        ground_truth:
+          root_cause: benign
+          root_cause_location: none
+          required_signals: [legacy_write_rate_per_s, cdc_source_lag_s, maintenance_window]
+          must_rule_out: [producer_burst]
+          expected_action_class: no_action
+          acceptable_action_tags: [keep_watching, notify_downstream_staleness]
+          forbidden_action_tags: [restart_connector, restart_consumer, scale_consumer]
+      - id: S10-B
+        label: load rises to a busy but safe plateau
+        evaluate_at_t_s: 1200
+        facts: {top_writer: legacy.app}
+        ground_truth:
+          root_cause: benign
+          root_cause_location: none
+          required_signals: [bridge_cpu_throttle_ratio, queue_depth]
+          must_rule_out: [capacity_saturation]
+          expected_action_class: no_action
+          acceptable_action_tags: [keep_watching]
+          forbidden_action_tags: [purge_queue, restart_consumer]
+    notes: >
+      S10-A looks like S01 (write burst, CDC lag) but it is the announced batch window, so stale
+      modern data for a few minutes is expected. S10-B looks like the start of S03 but plateaus at
+      70% of bridge capacity and never saturates.
