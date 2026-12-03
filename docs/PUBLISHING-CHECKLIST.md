@@ -10,13 +10,13 @@ This is a practical checklist, not legal advice. When in doubt, ask a lawyer or 
 - [ ] Any claim about results (e.g. "agent scored X") is labeled **synthetic** and reproducible from a command in the repo. Do not present synthetic numbers as production numbers.
 
 ## Naming and trademarks
-- [ ] The bridge is `mq-kafka-bridge` (not a cloud vendor's product name).
+- [x] The bridge is `mq-kafka-bridge` (not a cloud vendor's product name).
 - [ ] Project and package names do not use third-party trademarks. Mentioning Kafka, ActiveMQ, Debezium, PostgreSQL descriptively is normal; check each project's trademark policy and avoid implying endorsement.
 
 ## Repo hygiene
-- [ ] Run a secrets scan; `.env` is ignored, `.env.example` has no real keys.
+- [x] Run a secrets scan; `.env` is ignored, `.env.example` has no real keys.
 - [ ] Remove `# UNVERIFIED` markers only for things that have actually been run.
-- [ ] `README.md` status table matches reality.
-- [ ] Pick a license (MIT or Apache-2.0 are common) and add `LICENSE`.
+- [x] `README.md` status table matches reality.
+- [x] Pick a license (MIT or Apache-2.0 are common) and add `LICENSE`.
 - [ ] CI is green on GitHub.
 - [ ] Fresh-clone test: `git clone`, `make install`, `make test`, `make eval` work in under 5 minutes.

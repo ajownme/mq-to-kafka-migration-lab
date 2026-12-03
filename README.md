@@ -100,4 +100,4 @@ docs/                               see "Start here"
 
 ## License
 
-Not chosen yet ([docs/PUBLISHING-CHECKLIST.md](docs/PUBLISHING-CHECKLIST.md)).
+MIT, see [LICENSE](LICENSE).

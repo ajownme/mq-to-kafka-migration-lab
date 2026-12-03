@@ -46,7 +46,8 @@
 - [x] **B8. Graduated-autonomy sandbox** (`executor/`): dead-letter replay behind six guards, audit
       log, kill switch, promote/demote logic, `triage-lab autonomy-demo`. Dry run only: the replay
       itself is not wired to Kafka. See `docs/AUTONOMY.md`.
-- [ ] **B9. Demo:** short terminal recording of inject -> diagnose -> score.
+- [~] **B9. Demo:** `scripts/demo.sh` (replay mode, ~2 min) is built and runs. Not done: the
+      recording itself (`asciinema rec -c scripts/demo.sh`) and a live-stack version.
 - [ ] **B10. CI:** push to GitHub, confirm `.github/workflows/ci.yml` passes (never run).
 - [ ] **B11. Publish:** complete `docs/PUBLISHING-CHECKLIST.md`, pick a license.
 - [ ] **B12. Watch mode:** run an agent periodically against live telemetry files, not just snapshots.
