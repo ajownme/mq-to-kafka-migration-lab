@@ -38,4 +38,4 @@ Python 3.11+. Tests: `pytest -q` (must stay green). CI: `.github/workflows/ci.ym
 
 ## Current focus
 See `docs/BACKLOG.md`. B1 is done. Order: B2 (run the LLM agent for real), B3 (reverse bridge lane), B4 (scenarios
-S06-S10), B5 (real snapshots; resolve the S03 live-calibration decision first).
+S06-S10), B5 (real snapshots; S03 is calibrated, see the remaining B5 decisions).

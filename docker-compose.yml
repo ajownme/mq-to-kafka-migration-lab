@@ -113,7 +113,9 @@ services:
     command: python -m triage_lab.services.bridge
     depends_on: *app-deps
     restart: on-failure
-    cpus: 1.0
+    # 0.15 CPU calibrated 2026-11-18 (S03): throttle pins at 1.0 from ~480 eps, backlog from ~770 eps.
+    # The bridge batches harder under pressure, so it keeps up well past the point it is throttled.
+    cpus: 0.15
     mem_limit: 512m
     volumes: ["./telemetry:/telemetry"]
     environment: {<<: *app-env, TELEMETRY_PATH: /telemetry/bridge.jsonl}

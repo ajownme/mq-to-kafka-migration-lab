@@ -21,7 +21,7 @@ events**, and a **read-only AI triage agent** that is scored, not just demoed.
 | `record` (live telemetry -> replay snapshot) | **Built, unit-tested**, never run on live data |
 | LLM agent | **Written, only tested with a fake client.** Needs a real API run (backlog B2) |
 | docker-compose stack, services, Debezium, monitor | **Runs** (cold start verified 2026-10-30 on Docker Desktop / WSL 2). Every taxonomy signal and fact has a live emitter. Bridge echo guard not yet exercised |
-| Fault injector | **Every fault has run** (`make fault-smoke`). S01, S02, S04, S05 move their required signals; **S03 does not reproduce live yet** (see `docs/ARCHITECTURE.md`, known gaps) |
+| Fault injector | **Every fault has run** (`make fault-smoke`). S01-S05 all move their required signals; S03 needed the bridge calibrated to 0.15 CPU (see `docs/ARCHITECTURE.md`, known gaps) |
 | Modern -> legacy bridge lane, scenarios S06-S10, feedback loop, graduated-autonomy demo | **Planned** (see `docs/ROADMAP.md`) |
 
 ## Quickstart (replay mode, no Docker, no API key)

@@ -70,5 +70,12 @@ them via `telemetry/emitter.py`; `triage-lab record` buckets them into a `Snapsh
   - S05: 10.2 errors/s, 1,203 dead letters, facts `connection_refused` + age + idempotent. Close to synthetic.
   - S04: lock wait p95 up to 4,846 ms (the app's 5 s lock timeout), blocker age/idle up to 181 s, but
     intermittent: the app only hits one of the 50 locked rows about every 80 s.
-  - S03: **not reproduced.** Ramping the legacy app to 1,442 eps, the bridge's CPU throttle peaked at
-    0.05 and send latency p95 at 48 ms; the modern consumer saturated first (lag up to 84,443). See B5.
+  - S03 at the original 1.0 CPU: **not reproduced**. Ramping to 1,442 eps, throttle peaked at 0.05 and
+    send latency p95 at 48 ms; the modern consumer saturated first (lag up to 84,443).
+  - S03 after calibration (2026-11-18, bridge 0.15 CPU, ramp 50 -> 900 eps over 1080 s, one run):
+    throttle 0.06 -> 0.61 by t=300 s -> 1.0 from 540 s; send p95 ~9 -> ~95 ms (540 s) -> ~200 ms
+    (720 s); queue backs up from ~960 s (718 -> 4,336 -> 15,789 by 1080 s), matching the spec's
+    onset. Consumer lag stayed under ~1,300 until then, so the bridge now saturates first.
+    Step tests: at 0.15 CPU the bridge is fully throttled from ~480 eps but only backs up near
+    ~770 eps, because it batches more under pressure. Throttle ratio is a leading signal, not a
+    saturation signal.

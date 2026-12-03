@@ -21,10 +21,14 @@
 - [ ] **B4. Scenarios S06-S10** (see `docs/SCENARIOS.md` notes), each with a look-alike where possible.
 - [ ] **B5. Record real snapshots** from live runs of S01-S05 and add them next to the synthetic ones.
       Known live-vs-synthetic differences from B1 (see `docs/ARCHITECTURE.md`, known gaps):
-  - [ ] **S03 does not reproduce live.** The bridge never saturated at ~1,400 eps, and the modern
-        consumer saturates first. A mostly single-threaded Python bridge can barely be throttled
-        under a 1.0 CPU quota. Decide: lower the bridge's CPU limit so it saturates near the
-        spec's 360 eps, or change S03's story to "the consumer saturates first".
+  - [x] **S03 calibrated live (2026-11-18).** Bridge limit 1.0 -> 0.15 CPU and live ramp 50 -> 900
+        eps over 1080 s: throttle 0.61 by t=300 s, pinned at 1.0 from 540 s, queue backs up from
+        ~960 s (spec onset 960 s). The bridge batches harder under pressure, so it keeps up long
+        after it is fully throttled; a 360 eps saturation would have pinned throttle at 1.0 from
+        ~200 eps and erased the warning gradient. Synthetic S03 and its ground truth unchanged.
+  - [ ] S03 live confounder: the batch job's scheduled 10-min run fires during the ramp (write
+        rate spikes at t=420 and 1020 s). Keep it (a realistic look-alike) or pause the schedule
+        while recording.
   - [ ] S01: live CDC lag stays small (Debezium keeps up); the burst shows mainly as write rate,
         `top_writer` and consumer lag. Decide whether that is the honest live S01.
   - [ ] S04: lock signals are intermittent (50 locked rows of 20,000, so the app hits one about

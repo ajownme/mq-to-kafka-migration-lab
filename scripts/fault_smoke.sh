@@ -6,11 +6,11 @@
 # Prereq: stack up (`make apps-up`), CDC registered, run from the repo root, ~45 min.
 #   PY=.venv/bin/python scripts/fault_smoke.sh            # phases -> results/fault-smoke.phases
 #   python scripts/phase_report.py results/fault-smoke.phases
-# RAMP_END (default 400, the S03 spec) can be raised to probe where the stack saturates.
+# RAMP_END (default 900): the 0.15-CPU bridge backs up near 770 eps, see docs/ARCHITECTURE.md.
 set -u
 PY="${PY:-python}"
 PHASES="${1:-results/fault-smoke.phases}"
-RAMP_END="${RAMP_END:-400}"
+RAMP_END="${RAMP_END:-900}"
 mkdir -p "$(dirname "$PHASES")"
 : > "$PHASES"
 

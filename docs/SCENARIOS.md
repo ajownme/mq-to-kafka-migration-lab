@@ -9,7 +9,7 @@ Look-alike pairs are deliberate: the agent is graded on **differential diagnosis
 |---|---|---|---|---|---|
 | S01 | throughput/delay | Batch burst -> CDC lag, stale modern data | fix upstream (chunk/throttle), notify; do **not** restart anything | S02 | built (synthetic); live fault moves required signals |
 | S02 | throughput/delay | Slow modern consumer | investigate the consumer | S01 | built (synthetic); live fault moves required signals |
-| S03 | throughput/delay | Organic load ramp saturates fixed-capacity bridge | raise limits / backpressure; scored on **lead time** | | built (synthetic); **live: bridge does not saturate yet** (B5) |
+| S03 | throughput/delay | Organic load ramp saturates fixed-capacity bridge | raise limits / backpressure; scored on **lead time** | | built (synthetic); live: reproduces with bridge at 0.15 CPU, ramp to 900 eps |
 | S04 | db lock | Stale lock from an idle-in-transaction session | **escalate**; durable fix = lock lease (TTL/heartbeat/reaper); never unlock via agent | | built (synthetic); live fault moves required signals |
 | S05-A | dead letters | Transient outage, consumer idempotent | replay is safe | S05-B | built (synthetic); live fault moves required signals |
 | S05-B | dead letters | Same, consumer **not** idempotent | hold replay, check partial apply | S05-A | built (synthetic); live fault moves required signals |

@@ -31,7 +31,8 @@ def slow_consumer(ms: int = 800) -> None:                                  # S02
     set_control(extra_latency_ms=ms)
 
 
-def ramp(start: int = 50, end: int = 400, seconds: int = 1080, step: int = 10) -> None:   # S03
+def ramp(start: int = 50, end: int = 900, seconds: int = 1080, step: int = 10) -> None:   # S03
+    """Live S03: end=900 because the bridge (0.15 CPU) backs up near 770 eps, around t=915 s."""
     for t in range(0, seconds + 1, step):
         set_control(events_per_s=start + (end - start) * t / seconds)
         time.sleep(step)
