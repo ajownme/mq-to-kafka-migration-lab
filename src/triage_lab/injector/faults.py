@@ -1,4 +1,5 @@
-"""Fault injector for the LIVE stack. UNVERIFIED. Runs on the host (not in a container).
+"""Fault injector for the LIVE stack. Every fault has run (B1, scripts/fault_smoke.sh).
+Runs on the host (not in a container).
 Fault switches for services go through telemetry/control.json (read by the services)."""
 from __future__ import annotations
 
@@ -21,13 +22,9 @@ def clear() -> None:
     CONTROL.write_text("{}")
 
 
-def burst(rows: int = 500_000, chunk: int = 5000) -> None:               # S01
-    import psycopg
-    with psycopg.connect(LEGACY_DSN) as db:
-        for start in range(0, rows, chunk):
-            db.execute("UPDATE records SET version = version + 1 WHERE id > %s AND id <= %s",
-                       (start % 20000, start % 20000 + chunk))
-            db.commit()
+def burst(rows: int = 500_000, duration_s: int = 300) -> None:            # S01
+    """Ask the real batch job for an oversized run, so DB stats attribute the writes to it."""
+    set_control(batch_request={"id": time.time(), "rows": rows, "duration_s": duration_s})
 
 
 def slow_consumer(ms: int = 800) -> None:                                  # S02
@@ -43,7 +40,7 @@ def ramp(start: int = 50, end: int = 400, seconds: int = 1080, step: int = 10) -
 def stale_lock(hold_s: int = 1800) -> None:                                # S04
     """Open a transaction, lock rows, then sit idle: an idle-in-transaction session."""
     import psycopg
-    with psycopg.connect(LEGACY_DSN) as db:
+    with psycopg.connect(LEGACY_DSN, application_name="injector.stale_lock") as db:
         db.execute("SELECT * FROM records WHERE id <= 50 FOR UPDATE")
         time.sleep(hold_s)
 

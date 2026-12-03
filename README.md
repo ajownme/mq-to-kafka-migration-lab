@@ -15,13 +15,13 @@ events**, and a **read-only AI triage agent** that is scored, not just demoed.
 
 | Part | State |
 |---|---|
-| Snapshot schema, synthetic generators, scoring, eval runner, CLI | **Built, tested** (19 tests pass) |
+| Snapshot schema, synthetic generators, scoring, eval runner, CLI | **Built, tested** (27 tests pass) |
 | `naive` and `rules` baseline agents | **Built, tested** |
 | Scenarios S01-S05 (S05 has 2 variants) | **Built**, synthetic snapshots |
 | `record` (live telemetry -> replay snapshot) | **Built, unit-tested**, never run on live data |
 | LLM agent | **Written, only tested with a fake client.** Needs a real API run (backlog B2) |
-| docker-compose stack, services, Debezium | **Runs** (cold start verified 2026-10-30 on Docker Desktop / WSL 2). Event flow legacy -> bridge -> Kafka -> modern DB and CDC verified; batch job, DLQ path and echo guard not yet exercised |
-| Fault injector, `db_*` / `legacy_write_rate_per_s` emitters | **Injector written, never run; emitters not written** (rest of backlog B1) |
+| docker-compose stack, services, Debezium, monitor | **Runs** (cold start verified 2026-10-30 on Docker Desktop / WSL 2). Every taxonomy signal and fact has a live emitter. Bridge echo guard not yet exercised |
+| Fault injector | **Every fault has run** (`make fault-smoke`). S01, S02, S04, S05 move their required signals; **S03 does not reproduce live yet** (see `docs/ARCHITECTURE.md`, known gaps) |
 | Modern -> legacy bridge lane, scenarios S06-S10, feedback loop, graduated-autonomy demo | **Planned** (see `docs/ROADMAP.md`) |
 
 ## Quickstart (replay mode, no Docker, no API key)
@@ -52,13 +52,14 @@ export $(grep -v '^#' .env | xargs)
 make eval-llm
 ```
 
-## Live mode (stack verified; fault injection not yet, see backlog B1)
+## Live mode (verified, see `docs/ARCHITECTURE.md` for live-vs-synthetic gaps)
 
 ```bash
 make infra-up           # databases, ActiveMQ, Kafka, Debezium Connect
 make register-cdc       # first start: Postgres init can take minutes on a slow disk
 make apps-up            # legacy app, batch job, bridge, modern service (waits on health checks)
 python -m triage_lab.injector burst          # S01   (also: slow-consumer, ramp, stale-lock, outage, clear)
+make fault-smoke       # every fault once, ~45 min, then a per-phase signal report
 triage-lab record telemetry/*.jsonl --scenario LIVE-S01 --out snapshots/LIVE-S01.json
 ```
 
@@ -70,7 +71,8 @@ src/triage_lab/telemetry/           Snapshot schema, synthetic generators, recor
 src/triage_lab/agents/              naive, rules, llm
 src/triage_lab/evals/               scoring, scenario loader, runner
 src/triage_lab/services/            live-stack services (run; see docs/ARCHITECTURE.md)
-src/triage_lab/injector/            live fault injector (unverified)
+src/triage_lab/injector/            live fault injector
+scripts/                            fault smoke test + per-phase report (`make fault-smoke`)
 infra/                              DB init SQL, Debezium connector config
 docs/                               architecture, scenarios, eval design, autonomy, roadmap, backlog
 .claude/commands/                   /run-evals, /new-scenario for Claude Code

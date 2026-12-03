@@ -4,8 +4,10 @@ from . import faults
 
 p = argparse.ArgumentParser(prog="python -m triage_lab.injector")
 p.add_argument("fault", choices=["burst", "slow-consumer", "ramp", "stale-lock", "outage", "clear"])
-p.add_argument("--n", type=int, help="rows / ms / seconds depending on the fault")
+p.add_argument("--n", type=int, help="burst: rows | slow-consumer: ms | ramp, stale-lock, "
+               "outage: seconds")
 a = p.parse_args()
-fn = {"burst": faults.burst, "slow-consumer": faults.slow_consumer, "ramp": faults.ramp,
-      "stale-lock": faults.stale_lock, "outage": faults.outage, "clear": faults.clear}[a.fault]
-fn(a.n) if (a.n and a.fault != "clear") else fn()
+fn, n_param = {"burst": (faults.burst, "rows"), "slow-consumer": (faults.slow_consumer, "ms"),
+               "ramp": (faults.ramp, "seconds"), "stale-lock": (faults.stale_lock, "hold_s"),
+               "outage": (faults.outage, "seconds"), "clear": (faults.clear, None)}[a.fault]
+fn(**{n_param: a.n}) if (a.n and n_param) else fn()

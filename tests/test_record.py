@@ -13,3 +13,15 @@ def test_record_buckets_and_merges(tmp_path):
     assert [s["t_s"] for s in snap.samples] == [0, 10]
     assert snap.samples[0] == {"t_s": 0, "queue_depth": 10, "dlq_depth": 3}
     assert snap.facts["consumer_idempotent"] == "true"
+
+
+def test_record_takes_emitted_facts_and_cli_overrides(tmp_path):
+    a = tmp_path / "a.jsonl"
+    a.write_text("\n".join(json.dumps(x) for x in [
+        {"ts": 100.0, "component": "modern", "signals": {"dlq_depth": 0},
+         "facts": {"consumer_idempotent": True, "dlq_error_class": "timeout"}},
+        {"ts": 110.0, "component": "modern", "signals": {"dlq_depth": 4},
+         "facts": {"dlq_error_class": "connection_refused"}}]))
+    snap = record_snapshot([a], "LIVE-2", {"consumer_idempotent": "false"})
+    assert snap.facts == {"consumer_idempotent": "false", "dlq_error_class": "connection_refused"}
+    assert all("facts" not in s for s in snap.samples)

@@ -13,10 +13,12 @@ class Telemetry:
         if self.path:
             self.path.parent.mkdir(parents=True, exist_ok=True)
 
-    def emit(self, **signals: float | None) -> None:
+    def emit(self, facts: dict | None = None, **signals: float | None) -> None:
         if not self.path:
             return
         line = {"ts": time.time(), "component": self.component,
                 "signals": {k: v for k, v in signals.items() if v is not None}}
+        if facts := {k: v for k, v in (facts or {}).items() if v is not None}:
+            line["facts"] = facts
         with self.path.open("a") as f:
             f.write(json.dumps(line) + "\n")

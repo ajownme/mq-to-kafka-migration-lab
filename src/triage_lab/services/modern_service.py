@@ -1,5 +1,5 @@
 """Modern consumer: reads bridge events + Debezium CDC, upserts the modern DB, DLQs failures.
-Consume + upsert run on the live stack (B1). DLQ path and control.json fault switches: UNVERIFIED."""
+Run on the live stack (B1), including the DLQ path and the control.json fault switches."""
 import json
 import time
 
@@ -60,6 +60,7 @@ def main() -> None:
     dlq = Producer({"bootstrap.servers": env("KAFKA_BOOTSTRAP")})
     times: list[float] = []
     errors, last_emit = 0, time.time()
+    dlq_first_ts, dlq_error_class = None, None   # in-process only: reset if the service restarts
     while True:
         msg = c.poll(1.0)
         if msg is not None and not msg.error():
@@ -73,12 +74,16 @@ def main() -> None:
                 db.execute(UPSERT_IDEMPOTENT if idempotent else UPSERT_NAIVE, (entity, version))
             except Exception as exc:  # noqa: BLE001  any failure goes to the DLQ by design
                 errors += 1
-                dlq.produce(DLQ, value=msg.value(), headers={"error_class": ctl["fail_class"]
-                            if ctl["fail"] else type(exc).__name__})
+                dlq_error_class = ctl["fail_class"] if ctl["fail"] else type(exc).__name__
+                dlq_first_ts = dlq_first_ts or time.time()
+                dlq.produce(DLQ, value=msg.value(), headers={"error_class": dlq_error_class})
                 dlq.poll(0)
             times.append((time.time() - t0) * 1000)
         if time.time() - last_emit >= 10:
-            tel.emit(consumer_group_lag=consumer_lag(c), consumer_process_ms_p95=p95(times),
+            facts = {"consumer_idempotent": idempotent, "dlq_error_class": dlq_error_class,
+                     "dlq_event_age_s": round(time.time() - dlq_first_ts) if dlq_first_ts else None}
+            tel.emit(facts=facts,
+                     consumer_group_lag=consumer_lag(c), consumer_process_ms_p95=p95(times),
                      consumer_error_rate_per_s=errors / (time.time() - last_emit), dlq_depth=dlq_depth(c))
             times.clear()
             errors, last_emit = 0, time.time()

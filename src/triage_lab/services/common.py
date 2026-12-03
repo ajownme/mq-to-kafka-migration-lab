@@ -37,17 +37,26 @@ def ensure_topics(bootstrap: str, *topics: str) -> None:
                 raise
 
 
-CONTROL_DEFAULT ={"extra_latency_ms": 0, "fail": False, "fail_class": "connection_refused",
+CONTROL_DEFAULT = {"extra_latency_ms": 0, "fail": False, "fail_class": "connection_refused",
                    "events_per_s": None}
+_control = {"t": float("-inf"), "value": dict(CONTROL_DEFAULT)}
 
 
-def read_control() -> dict:
-    """Runtime fault switches written by the injector (a tiny JSON file, no restarts needed)."""
-    path = Path(os.environ.get("CONTROL_PATH", "/telemetry/control.json"))
-    try:
-        return {**CONTROL_DEFAULT, **json.loads(path.read_text())}
-    except (OSError, json.JSONDecodeError):
-        return dict(CONTROL_DEFAULT)
+def read_control(max_age_s: float = 1.0) -> dict:
+    """Runtime fault switches written by the injector (a tiny JSON file, no restarts needed).
+    Cached for max_age_s: on Docker Desktop a bind-mounted read measured ~2.5 ms under load, and
+    reading it per message capped the modern consumer near 330 msg/s."""
+    now = time.monotonic()
+    if now - _control["t"] >= max_age_s:
+        path = Path(os.environ.get("CONTROL_PATH", "/telemetry/control.json"))
+        try:
+            _control["value"] = {**CONTROL_DEFAULT, **json.loads(path.read_text())}
+        except FileNotFoundError:
+            _control["value"] = dict(CONTROL_DEFAULT)
+        except (OSError, json.JSONDecodeError):
+            pass                       # caught the injector mid-write: keep the last good value
+        _control["t"] = now
+    return _control["value"]
 
 
 _cpu_prev = {"thr": 0, "per": 0}

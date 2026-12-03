@@ -23,7 +23,7 @@ eval harness. It is a public portfolio project. Read `README.md` (status table) 
 ```
 make install | install-all | test | lint | eval | eval-naive | eval-llm
 triage-lab gen-snapshots | eval --agent rules|naive|llm [--only S03] [--fail-under 0.9] | record
-make infra-up | register-cdc | apps-up | down        # live stack: runs; injector unverified
+make infra-up | register-cdc | apps-up | down | fault-smoke   # live stack (verified)
 python -m triage_lab.injector burst|slow-consumer|ramp|stale-lock|outage|clear
 ```
 Python 3.11+. Tests: `pytest -q` (must stay green). CI: `.github/workflows/ci.yml` (never run yet).
@@ -37,5 +37,5 @@ Python 3.11+. Tests: `pytest -q` (must stay green). CI: `.github/workflows/ci.ym
 - Prefer small, tested changes. Update `docs/SCENARIOS.md` status and `docs/BACKLOG.md` as you go.
 
 ## Current focus
-See `docs/BACKLOG.md`. Order: B1 (bring the stack up), B2 (run the LLM agent for real), B3 (reverse
-bridge lane), B4 (scenarios S06-S10).
+See `docs/BACKLOG.md`. B1 is done. Order: B2 (run the LLM agent for real), B3 (reverse bridge lane), B4 (scenarios
+S06-S10), B5 (real snapshots; resolve the S03 live-calibration decision first).
