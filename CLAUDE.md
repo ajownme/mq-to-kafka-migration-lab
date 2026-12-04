@@ -1,7 +1,7 @@
 # CLAUDE.md: project guide
 
 ## What this is
-`strangler-triage-lab`: synthetic legacy+modern event stack, a read-only AI triage agent, and an
+`mq-to-kafka-triage-lab`: synthetic legacy+modern event stack, a read-only AI triage agent, and an
 eval harness. It is a public portfolio project. Read `README.md` (status table) and
 `docs/BACKLOG.md` (what to do next) first.
 

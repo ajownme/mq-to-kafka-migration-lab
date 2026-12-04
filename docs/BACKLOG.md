@@ -57,6 +57,6 @@
       itself is not wired to Kafka. See `docs/AUTONOMY.md`.
 - [~] **B9. Demo:** `scripts/demo.sh` (replay mode, ~2 min) is built and runs. Not done: the
       recording itself (`asciinema rec -c scripts/demo.sh`) and a live-stack version.
-- [x] **B10. CI:** pushed to github.com/ajownme/strangler-triage-lab; CI passes (first run green, 2026-12-03).
+- [x] **B10. CI:** pushed to github.com/ajownme/mq-to-kafka-triage-lab (renamed from strangler-triage-lab, 2026-12-04); CI passes (first run green, 2026-12-03).
 - [ ] **B11. Publish:** complete `docs/PUBLISHING-CHECKLIST.md`, pick a license.
 - [ ] **B12. Watch mode:** run an agent periodically against live telemetry files, not just snapshots.

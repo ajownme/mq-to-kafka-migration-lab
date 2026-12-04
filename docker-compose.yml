@@ -1,5 +1,5 @@
 # Brought up on Docker Desktop 29.9.2 / WSL 2 (B1). Image tags pinned to the versions that ran.
-name: strangler-triage-lab
+name: mq-to-kafka-triage-lab
 
 x-app-env: &app-env
   KAFKA_BOOTSTRAP: kafka:29092

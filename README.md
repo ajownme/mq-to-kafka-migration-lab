@@ -1,4 +1,4 @@
-# strangler-triage-lab
+# mq-to-kafka-triage-lab
 
 **Can an AI agent triage incidents in a half-migrated system, and how would you know?**
 
