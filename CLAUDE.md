@@ -22,7 +22,7 @@ eval harness. It is a public portfolio project. Read `README.md` (status table) 
 ## Commands
 ```
 make install | install-all | test | lint | eval | eval-naive | eval-llm
-triage-lab gen-snapshots | eval --agent rules|naive|llm [--only S03] [--fail-under 0.9] [--label live]
+triage-lab gen-snapshots | eval --agent rules|rules-v2|naive|llm [--only S03] [--fail-under 0.9] [--label live]
 triage-lab report | robustness --agent rules | autonomy-demo | record
 make infra-up | register-cdc | apps-up | down | fault-smoke   # live stack (verified)
 python -m triage_lab.injector burst|slow-consumer|ramp|stale-lock|outage|schema-drift|stall|clear
@@ -39,7 +39,8 @@ Python 3.11+. Tests: `pytest -q` (must stay green). CI: `.github/workflows/ci.ym
 - Prefer small, tested changes. Update `docs/SCENARIOS.md` status and `docs/BACKLOG.md` as you go.
 
 ## Current focus
-See `docs/BACKLOG.md`. Done: B1 (live stack), B4 except S07/S09, B6, B7, B8 (dry run). Open: B2 (run
-the LLM agent for real; needs ANTHROPIC_API_KEY), B5 (score live snapshots: `scripts/record_live.py`),
-B3 (reverse bridge lane + S07/S09), B9-B11 (demo, CI, publish). Results go in `docs/RESULTS.md`,
-findings in `docs/LESSONS.md`.
+See `docs/BACKLOG.md`. Done: B1, B4 (except S07/S09), B5 (live snapshots scored, rules-v2), B6, B7,
+B8 (dry run, chunked replay), B10. Open: B11 (employer/IP checklist items, owner to confirm), repeat live runs, B3 (reverse bridge lane + S07/S09),
+B9 recording, B12 watch mode, B2 (LLM agent; no API key available, optional).
+Any answer-key change goes in the change log in `docs/RESULTS.md` section 6, with the numbers
+from before. Keep `rules` (v1) unchanged as the baseline.

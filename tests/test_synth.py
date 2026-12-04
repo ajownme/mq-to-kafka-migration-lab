@@ -8,7 +8,8 @@ def test_deterministic():
 def test_s03_ramps_and_saturates():
     s = gen_s03()
     assert s.last("queue_depth") > 1000
-    assert s.upto(300).last("bridge_cpu_throttle_ratio") < 0.1
+    # live-calibrated (2026-12-04): throttle is already high while the queue is still at baseline
+    assert s.upto(300).last("bridge_cpu_throttle_ratio") > 0.5 and s.upto(300).last("queue_depth") < 50
 
 
 def test_upto_hides_the_future():

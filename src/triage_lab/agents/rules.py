@@ -99,9 +99,9 @@ def _producer_burst(s: Snapshot) -> Match:
 class RulesAgent:
     name = "rules"
 
-    def diagnose(self, snap: Snapshot) -> Diagnosis:
+    def checks(self, snap: Snapshot) -> dict[str, Match]:
         transient, schema = _dlq(snap)
-        checks = {
+        return {
             "stale_lock": _stale_lock(snap),
             "transient_downstream_outage": transient,
             "schema_mismatch": schema,
@@ -109,6 +109,9 @@ class RulesAgent:
             "consumer_slow": _consumer_slow(snap),
             "producer_burst": _producer_burst(snap),
         }
+
+    def diagnose(self, snap: Snapshot) -> Diagnosis:
+        checks = self.checks(snap)
         matched = [c for c, m in checks.items() if m.matched]
         if not matched:
             return Diagnosis("benign", "none", [], list(checks), "no_action", [], 0.5,

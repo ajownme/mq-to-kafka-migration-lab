@@ -47,7 +47,8 @@ def run_eval(agent: Agent, scenarios_path: str | Path, snapshots_dir: str | Path
                 cut = snap.upto(t)
                 d = agent.diagnose(cut)
                 if (d.root_cause == truth["root_cause"]
-                        and evidence_departed(d, cut, truth.get("required_signals", []))):
+                        and evidence_departed(d, cut, truth.get("required_signals", []),
+                                              must_include=truth.get("lead_requires_any"))):
                     first_flag = t
                     break
             lc = scn["scoring"]["lead_time"]

@@ -20,14 +20,15 @@
       echo guard (origin tagging) and a conflict-detection hook.
 - [ ] **B4. Scenarios S06-S10** (see `docs/SCENARIOS.md` notes), each with a look-alike where possible.
 - [x] **B5. Record real snapshots.** 10 scenarios recorded live (2026-12-03, `scripts/record_live.py`,
-      `snapshots-live/`) and scored: rules 0.865 in-sample / 0.363 held-out live vs 0.991 / 0.479
-      synthetic. See `docs/RESULTS.md` section 5. Open decisions from what live showed:
-  - [ ] **S01 ground truth.** Live, the backlog is consumer lag, not CDC lag. Decide whether
-        `required_signals` should name `consumer_group_lag` and whether the synthetic generator should
-        follow the live shape. (Changing it after seeing scores must be written up as such.)
-  - [ ] **Throttle semantics.** A pinned throttle is not saturation (S10-B live: 0.99 throttle,
-        3 queued). Decide whether S03/S10-B ground truth should require queue growth or a
-        throughput ceiling rather than throttle alone.
+      `snapshots-live/`) and scored. See `docs/RESULTS.md`. Decisions from what live showed:
+  - [x] **S01 ground truth (2026-12-04).** Either lag signal satisfies the evidence entry
+        (alternatives in `required_signals`). Logged in RESULTS.md section 6.
+  - [x] **Throttle semantics (2026-12-04).** S03 needs rising load or a growing queue besides
+        throttle (`lead_requires_any`); synthetic throttle model recalibrated to live. Queue growth
+        alone was considered and rejected: live, the queue only grows ~120 s before onset, and its
+        earlier rise coincided with the scheduled batch job.
+  - [x] **rules-v2:** burst and capacity rules rewritten from the live findings. Fixes live S01/S03,
+        adds a new false alarm on live S10-B (reported, not tuned).
   - [x] **Chunked DLQ replay.** Live S05-A left 7,401 dead letters, over the 5,000 guard cap. The
         executor now replays in chunks of <= 5,000 (budget 4), kill switch re-checked per chunk.
   - [ ] **Repeat runs.** One recording per scenario; record each 3x for spread.
@@ -58,5 +59,6 @@
 - [~] **B9. Demo:** `scripts/demo.sh` (replay mode, ~2 min) is built and runs. Not done: the
       recording itself (`asciinema rec -c scripts/demo.sh`) and a live-stack version.
 - [x] **B10. CI:** pushed to github.com/ajownme/mq-to-kafka-triage-lab (renamed from strangler-triage-lab, 2026-12-04); CI passes (first run green, 2026-12-03).
-- [ ] **B11. Publish:** complete `docs/PUBLISHING-CHECKLIST.md`, pick a license.
+- [~] **B11. Publish:** public on GitHub, MIT license, secrets scan done. Open: the employer/IP items in
+      `docs/PUBLISHING-CHECKLIST.md` (only the owner can confirm) and a fresh-clone test.
 - [ ] **B12. Watch mode:** run an agent periodically against live telemetry files, not just snapshots.

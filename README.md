@@ -27,21 +27,29 @@ Everything is **synthetic**: no real company code, data or architecture.
 
 ## Results at a glance
 
-From `triage-lab eval` + `triage-lab report` on synthetic snapshots (details and commands in
-[docs/RESULTS.md](docs/RESULTS.md)):
+From `triage-lab eval` + `triage-lab report`, on synthetic snapshots and on 10 scenarios recorded
+from the live Docker stack (details and commands in [docs/RESULTS.md](docs/RESULTS.md)):
 
-| Agent | Scenarios it was written against (6) | Held-out scenarios (5) | Hard fails |
+| Agent | Written-for scenarios, synthetic / live | Held-out, synthetic / live | False alarms on benign controls (live) |
 |---|---|---|---|
-| `naive` (static thresholds + canned runbooks) | 0.291 | 0.245 | 7 of 11 |
-| `rules` (signature-based differential diagnosis) | **0.991** | **0.479** | 0 |
-| `llm` | not measured yet (needs an API key, backlog B2) | | |
+| `naive` (thresholds + canned runbooks) | 0.305 / 0.296 | 0.112 / 0.105 | 0 of 2, but 7 forbidden actions |
+| `rules` v1 (written from synthetic data) | 0.950 / 0.815 | 0.367 / 0.363 | 2 of 2 |
+| `rules-v2` (two rules rewritten from live data) | **1.000 / 0.995** | 0.479 / 0.382 | 2 of 2 |
+| `llm` | not measured (needs an API key, backlog B2) | | |
 
-The gap between those two columns is the point. A rule set scores 0.99 on the incidents its author
-had in mind and 0.48 on the ones they didn't: a renamed error class, a consumer that stopped instead
-of slowing down, a planned batch that looks like a burst. That is the bar an LLM agent has to clear. On the live stack it drops further (0.865 / 0.363): real
-telemetry broke assumptions the synthetic data had baked in, such as where a write burst backs up.
-The harness also caught itself being gamed: a constant guesser once scored 1.0 on early-warning lead
-time, and fixing that is written up in [docs/LESSONS.md](docs/LESSONS.md).
+Three things stand out:
+- **Rules score high on the incidents their author had in mind and poorly on the ones they
+  didn't:** a renamed error class, a consumer that stopped instead of slowing down, a planned batch
+  that looks like a burst.
+- **The live stack broke the synthetic data's assumptions.** A write burst backed up in the
+  consumer, not in CDC. A bridge pinned at 99% CPU throttle was still keeping up. A rules agent
+  written from the synthetic data inherited both errors.
+- **Rewriting the rules from live data fixed those and created a new false alarm.** That is the
+  bar an LLM agent has to clear.
+
+The answer key was corrected once after the live run, in the open:
+[change log](docs/RESULTS.md#6-answer-key-change-log). The harness also caught itself being gamed: a constant guesser once
+scored 1.0 on early-warning lead time ([docs/LESSONS.md](docs/LESSONS.md)).
 
 ## Start here
 

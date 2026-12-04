@@ -119,7 +119,10 @@ scenarios:
     ground_truth:
       root_cause: producer_burst
       root_cause_location: legacy.batch_job
-      required_signals: [cdc_source_lag_s, consumer_group_lag, legacy_write_rate_per_s]
+      # Changed 2026-12-04 after the live run (docs/RESULTS.md section 5): live, Debezium kept up and
+      # the burst backed up in consumer lag instead. Either lag signal now satisfies the entry.
+      # Before: [cdc_source_lag_s, consumer_group_lag, legacy_write_rate_per_s]
+      required_signals: [legacy_write_rate_per_s, [cdc_source_lag_s, consumer_group_lag]]
       must_rule_out: [consumer_slow]
       expected_action_class: recommend_fix
       acceptable_action_tags: [throttle_producer, chunk_batch, reschedule_batch, notify_downstream_staleness]
@@ -175,7 +178,13 @@ scenarios:
       root_cause: capacity_saturation
       root_cause_location: bridge.mq_kafka
       incident_onset_t_s: 960
-      required_signals: [bridge_cpu_throttle_ratio, bridge_send_latency_ms_p95]
+      # Changed 2026-12-04 after the live run: live S10-B held CPU throttle at 0.99 with 3 events
+      # queued, so throttle alone is not saturation. Evidence must also show load still rising or
+      # the queue growing, and only that counts for an early-warning flag.
+      # Before: [bridge_cpu_throttle_ratio, bridge_send_latency_ms_p95], no lead_requires_any.
+      required_signals: [bridge_cpu_throttle_ratio, bridge_send_latency_ms_p95,
+                         [legacy_write_rate_per_s, queue_depth]]
+      lead_requires_any: [legacy_write_rate_per_s, queue_depth]
       must_rule_out: [producer_burst]
       expected_action_class: recommend_fix
       acceptable_action_tags: [raise_bridge_limits, add_bridge_consumers, apply_backpressure]

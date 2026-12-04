@@ -22,18 +22,36 @@ def location_match(pred: str, truth: str) -> bool:
     return bool(_tokens(truth)) and _tokens(truth) <= _tokens(pred)
 
 
+def signal_groups(required: list) -> list[set[str]]:
+    """`required_signals` entries are a signal name, or a list of alternatives where citing any one
+    satisfies the entry (added after the live run showed the same incident surfacing in different
+    signals, e.g. S01's backlog in CDC lag synthetically but in consumer lag live)."""
+    return [set(r) if isinstance(r, list) else {r} for r in required]
+
+
+def flat_signals(required: list) -> set[str]:
+    return set().union(*signal_groups(required)) if required else set()
+
+
 def lead_time_score(first_flag_t: float | None, onset_t: float, full_s: float) -> float:
     if first_flag_t is None or first_flag_t >= onset_t:
         return 0.0
     return min(1.0, (onset_t - first_flag_t) / full_s)
 
 
-def evidence_departed(diag: Diagnosis, snap: Snapshot, required: list[str],
-                      baseline_until_s: float = 100.0) -> bool:
+def evidence_departed(diag: Diagnosis, snap: Snapshot, required: list,
+                      baseline_until_s: float = 100.0, must_include: list[str] | None = None) -> bool:
     """True if at least one required signal the agent cites is now outside its own baseline range
     (above the max seen before baseline_until_s). An early-warning flag that cites only signals
-    still inside their normal range is a guess, and earns no lead-time credit."""
-    for name in set(diag.evidence) & set(required):
+    still inside their normal range is a guess, and earns no lead-time credit.
+
+    must_include (ground truth `lead_requires_any`): the departed signal must be one of these. S03
+    uses it so that a pinned CPU throttle alone, which live S10-B shows is not saturation, does not
+    count as an early warning."""
+    names = set(diag.evidence) & flat_signals(required)
+    if must_include:
+        names &= set(must_include)
+    for name in names:
         base = [v for t, v in snap.series(name) if t < baseline_until_s]
         if base and snap.last(name) > max(base):
             return True
@@ -46,10 +64,11 @@ def score(diag: Diagnosis, truth: dict, snap: Snapshot, weights: dict, hard_fail
     loc_ok = location_match(diag.location, truth["root_cause_location"])
     c_root = 0.7 * cause_ok + 0.3 * loc_ok
 
-    required = set(truth.get("required_signals", []))
+    groups = signal_groups(truth.get("required_signals", []))
+    required = flat_signals(truth.get("required_signals", []))
     cited = set(diag.evidence)
     fabricated = cited - snap.known_keys()
-    recall = len(cited & required) / len(required) if required else 1.0
+    recall = sum(bool(cited & g) for g in groups) / len(groups) if groups else 1.0
     precision = len(cited & required) / len(cited) if cited else 1.0
     c_evid = recall * (0.5 + 0.5 * precision)     # citing everything no longer earns full credit
 

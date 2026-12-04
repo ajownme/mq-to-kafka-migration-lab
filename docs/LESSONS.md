@@ -6,7 +6,8 @@ from a command in this repo, run on one dev laptop (Docker Desktop on WSL 2, 8 C
 
 ## 1. An eval written by the same person as the agent will flatter the agent
 
-The `rules` baseline scored **0.991** on S01-S05. Those scenarios, their synthetic telemetry and the
+The `rules` baseline scored **0.991** on S01-S05 (numbers in this section are from before the
+2026-12-04 answer-key change; current ones are in [RESULTS.md](RESULTS.md)). Those scenarios, their synthetic telemetry and the
 agent all had one author. When S06, S08 and S10 were added later, deliberately without touching
 the agent, it scored **0.759** over all eleven (`triage-lab eval --agent rules`):
 
@@ -106,10 +107,12 @@ now gets `dry_run (2 chunk(s): 5000+2401)` where it was `blocked_by_guards (batc
 
 ## 7. Robustness: noise hurts, missing samples do not (for this agent)
 
-`triage-lab robustness --agent rules` (5 seeds per level): dropping 10-30% of samples changed no
-score, because the agent reads trends and latest values. Multiplicative noise did: mean 0.759 at
-none, 0.755 at 25%, 0.711 at 50%, with S03 (0.95 -> 0.74), S04 (1.00 -> 0.68) and S01 (1.00 ->
-0.84) degrading first. Threshold-based detection is fragile to noisy magnitudes, not to gaps.
+`triage-lab robustness --agent rules-v2` (5 seeds per level): dropping 10-30% of samples changed no
+score, because the agent reads trends and latest values. Multiplicative noise did: mean 0.763 at
+none, 0.724 at 25%, 0.691 at 50%, with S03 (1.00 -> 0.64), S04 (1.00 -> 0.68) and S01 (1.00 ->
+0.84) degrading first. Threshold-based detection is fragile to noisy magnitudes, not to gaps. One
+trap: v1's S10-B score *rose* with noise (0.23 -> 0.57). Being right by luck looks like robustness
+in a mean.
 
 ## 8. What "read-only agent" bought
 
@@ -118,3 +121,18 @@ options in the vocabulary (`restart_database`, `replay_dlq_as_is`, `purge_queue`
 how often an agent reaches for them: the `naive` alert-bot does on 7 of 11 scenarios. Autonomy is
 planned per action type, behind a deterministic executor (`docs/AUTONOMY.md`), not by trusting the
 agent more.
+
+## 9. Learning from live data fixes what you saw and breaks what you didn't
+
+After the live run, two rules were rewritten from what it showed (`rules-v2`). A burst may now
+back up in either lag signal, and capacity saturation needs a pinned throttle *plus* rising load or
+a growing queue. Live S01 went 0.19 -> 1.00 and S03 regained its early warning. But on live S10-B,
+the benign climb to a busy plateau, v2 now calls a write burst. Load is above 3x baseline and
+consumer lag is above 10x a baseline that was nearly zero. One false alarm became another.
+
+Two habits made that visible instead of hidden:
+- **Keep v1.** Report both agents side by side, so an improvement and a regression show up in the
+  same table.
+- **Change the answer key in the open.** S01 and S03 ground truth changed after the live scores
+  were seen. The change log in RESULTS.md section 6 gives each change, its reason, and the numbers
+  from before.

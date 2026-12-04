@@ -66,10 +66,30 @@ def test_no_action_needs_no_tag():
 
 def test_evidence_departed_needs_a_cited_signal_outside_its_baseline():
     from triage_lab.evals.scoring import evidence_departed
+    from triage_lab.telemetry.synth import gen_s01
+    snap = gen_s01()                                     # burst starts at t=120
+    d = _perfect(evidence=["cdc_source_lag_s"])
+    req = ["cdc_source_lag_s", "consumer_group_lag"]
+    assert not evidence_departed(d, snap.upto(100), req)   # before the burst
+    assert evidence_departed(d, snap.upto(360), req)
+    assert not evidence_departed(_perfect(evidence=["queue_depth"]), snap.upto(360), req)  # not required
+
+
+def test_lead_requires_any_ignores_throttle_alone():
+    from triage_lab.evals.scoring import evidence_departed
     from triage_lab.telemetry.synth import gen_s03
-    snap = gen_s03()
-    d = _perfect(evidence=["bridge_cpu_throttle_ratio"])
-    req = ["bridge_cpu_throttle_ratio", "bridge_send_latency_ms_p95"]
-    assert not evidence_departed(d, snap.upto(300), req)   # load still far below capacity
-    assert evidence_departed(d, snap.upto(900), req)
-    assert not evidence_departed(_perfect(evidence=["queue_depth"]), snap.upto(900), req)
+    snap = gen_s03().upto(600)                           # throttle pinned, load still rising
+    req = ["bridge_cpu_throttle_ratio", ["legacy_write_rate_per_s", "queue_depth"]]
+    must = ["legacy_write_rate_per_s", "queue_depth"]
+    assert not evidence_departed(_perfect(evidence=["bridge_cpu_throttle_ratio"]), snap, req, must_include=must)
+    assert evidence_departed(_perfect(evidence=["bridge_cpu_throttle_ratio", "legacy_write_rate_per_s"]),
+                             snap, req, must_include=must)
+
+
+def test_alternative_signals_satisfy_one_entry():
+    from triage_lab.evals.scoring import score
+    truth = {**TRUTH, "required_signals": ["legacy_write_rate_per_s", ["cdc_source_lag_s", "consumer_group_lag"]]}
+    from triage_lab.telemetry.synth import gen_s01
+    snap = gen_s01().upto(360)
+    for ev in (["legacy_write_rate_per_s", "cdc_source_lag_s"], ["legacy_write_rate_per_s", "consumer_group_lag"]):
+        assert score(_perfect(evidence=ev), truth, snap, W, HF).components["evidence"] == 1.0

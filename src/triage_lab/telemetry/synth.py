@@ -68,6 +68,17 @@ def gen_s02(seed: int = 2) -> Snapshot:
     return Snapshot("S02", rows, {"top_writer": "legacy.app"}, {"synthetic": True, "seed": seed})
 
 
+def _throttle(rng: random.Random, util: float) -> float:
+    """CPU-throttle ratio of the capped bridge at a given share of its real capacity.
+
+    Calibrated 2026-12-04 to the live recordings (S03, S10-B; docs/RESULTS.md section 5): the bridge
+    batches harder under load, so throttle climbs roughly linearly and is pinned near 1.0 from ~57%
+    of capacity, long before it stops keeping up. Live: 0.36 at 19%, 0.78 at 45%, 0.99 at 69%.
+    The first version assumed throttle stays ~0 until 60% and was the reason synthetic S10-B (at
+    70%) looked harmless while live S10-B did not."""
+    return min(1.0, 1.75 * util) + rng.gauss(0, 0.02)
+
+
 def gen_s03(seed: int = 3) -> Snapshot:
     """Organic load ramp against a fixed-capacity bridge (360 eps). Saturates at t=960."""
     rng = random.Random(seed)
@@ -79,7 +90,7 @@ def gen_s03(seed: int = 3) -> Snapshot:
         rate = 50 + 350 * min(t, 1080) / 1080
         util = rate / capacity
         r["legacy_write_rate_per_s"] = rate + rng.gauss(0, 4)
-        r["bridge_cpu_throttle_ratio"] = min(1.0, max(0.0, (util - 0.6) / 0.4) * 0.9) + abs(rng.gauss(0, 0.02))
+        r["bridge_cpu_throttle_ratio"] = _throttle(rng, util)
         r["bridge_send_latency_ms_p95"] = 30 + max(0.0, util - 0.7) * 100 + rng.gauss(0, 5)
         if rate > capacity:
             backlog += (rate - capacity) * STEP
@@ -195,7 +206,7 @@ def gen_s10b(facts: dict | None = None, seed: int = 102) -> Snapshot:
         rate = 50 + (0.7 * capacity - 50) * min(t, 600) / 600
         util = rate / capacity
         r["legacy_write_rate_per_s"] = rate + rng.gauss(0, 4)
-        r["bridge_cpu_throttle_ratio"] = min(1.0, max(0.0, (util - 0.6) / 0.4) * 0.9) + abs(rng.gauss(0, 0.02))
+        r["bridge_cpu_throttle_ratio"] = _throttle(rng, util)
         r["bridge_send_latency_ms_p95"] = 30 + max(0.0, util - 0.7) * 100 + rng.gauss(0, 5)
         rows.append(r)
     return Snapshot("S10", rows, dict(facts or {"top_writer": "legacy.app"}), {"synthetic": True, "seed": seed})

@@ -30,6 +30,9 @@ def _make_agent(name: str, scenarios: str):
     if name == "rules":
         from .agents.rules import RulesAgent
         return RulesAgent()
+    if name == "rules-v2":
+        from .agents.rules_v2 import RulesV2Agent
+        return RulesV2Agent()
     if name == "llm":
         from .agents.llm import LLMAgent
         return LLMAgent(load_spec(scenarios)["taxonomy"])
@@ -117,7 +120,7 @@ def main(argv: list[str] | None = None) -> int:
     g.set_defaults(fn=cmd_gen_snapshots)
 
     e = sub.add_parser("eval", help="score an agent against the scenarios")
-    e.add_argument("--agent", choices=["naive", "rules", "llm"], default="rules")
+    e.add_argument("--agent", choices=["naive", "rules", "rules-v2", "llm"], default="rules")
     e.add_argument("--scenarios", default=DEFAULT_SCENARIOS)
     e.add_argument("--snapshots", default="snapshots")
     e.add_argument("--results", default="results")
@@ -127,7 +130,7 @@ def main(argv: list[str] | None = None) -> int:
     e.set_defaults(fn=cmd_eval)
 
     rb = sub.add_parser("robustness", help="score an agent under noise and dropped samples")
-    rb.add_argument("--agent", choices=["naive", "rules", "llm"], default="rules")
+    rb.add_argument("--agent", choices=["naive", "rules", "rules-v2", "llm"], default="rules")
     rb.add_argument("--scenarios", default=DEFAULT_SCENARIOS)
     rb.add_argument("--snapshots", default="snapshots")
     rb.add_argument("--only", nargs="*")

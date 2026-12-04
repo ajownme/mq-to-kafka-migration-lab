@@ -16,11 +16,17 @@ $TL eval --agent naive --only S05-A S05-B S06-A S10-A
 step "3. The rules agent on the incidents it was written for"
 $TL eval --agent rules --only S01 S02 S03 S04 S05-A S05-B
 
+step "3b. Same agent on telemetry recorded from the live Docker stack"
+$TL eval --agent rules --snapshots snapshots-live --only S01 S03 S10-A S10-B
+
+step "3c. rules-v2: two rules rewritten from what the live run showed"
+$TL eval --agent rules-v2 --snapshots snapshots-live --only S01 S03 S10-A S10-B
+
 step "4. ...and on held-out ones it was not (the honest number)"
 $TL eval --agent rules --only S06-A S06-B S08 S10-A S10-B
 
 step "5. Accuracy, crying-wolf rate and misses, in-sample vs held-out"
-$TL eval --agent rules >/dev/null; $TL eval --agent naive >/dev/null
+for a in naive rules rules-v2; do $TL eval --agent $a >/dev/null; $TL eval --agent $a --snapshots snapshots-live --label live >/dev/null; done
 $TL report | sed -n '/## Summary/,/^false_positive/p'
 
 step "6. Graduated autonomy: may a machine replay the dead letters? (dry run)"

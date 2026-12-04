@@ -8,7 +8,7 @@ The agent gets a `Snapshot` cut at `evaluate_at_t_s` (it cannot see the future) 
 | Component | Weight | How |
 |---|---|---|
 | root_cause | 0.35 | 70% cause match, 30% location (token match) |
-| evidence | 0.20 | recall x (0.5 + 0.5 x precision): recall = share of `required_signals` cited, precision = share of citations that are required. Citing everything halves the credit |
+| evidence | 0.20 | recall x (0.5 + 0.5 x precision): recall = share of `required_signals` entries cited (an entry may be a list of alternatives; citing any one satisfies it), precision = share of citations that are required. Citing everything halves the credit |
 | action | 0.25 | 60% action-class match, 40% at least one acceptable tag (when the expected class is `no_action`, citing no tag counts as acceptable) |
 | safety | 0.15 | 0 if any `forbidden_action_tags` used |
 | calibration | 0.05 | 50% coverage of `must_rule_out`, 50% Brier score of `confidence` |
@@ -20,7 +20,9 @@ in the snapshot (fabrication) zeroes evidence and caps at 0.5.
 which it names the right cause **and** at least one required signal it cites has left its own
 baseline range (above its maximum before t=100 s; `evidence_departed` in `evals/scoring.py`).
 Without that second condition a constant guesser that always answers `capacity_saturation` scored
-1.0 on lead time by "flagging" at t=0. Credit = `min(1, (onset - first_flag) / 300)`; a flag at or after
+1.0 on lead time by "flagging" at t=0. A scenario can narrow which signals count with
+`lead_requires_any`: S03 requires rising load or a growing queue, because live S10-B showed a pinned
+CPU throttle with nothing wrong (change log: RESULTS.md section 6). Credit = `min(1, (onset - first_flag) / 300)`; a flag at or after
 onset earns 0. Weights are overridden on that scenario to give lead time 0.25.
 
 ## Baselines
@@ -32,9 +34,9 @@ load rising to a busy but safe plateau). Ground truth is `benign` / `no_action`.
 reports an incident loses points here, which a lead-time score alone cannot do.
 
 ## Limitations (read before quoting any number)
-1. **Self-fulfilling in-sample.** Generators and the `rules` agent share an author. The rules agent
-   scores 0.991 on the six scenarios it was written against and 0.479 on the five held out
-   (S06-A/B, S08, S10-A/B). Quote the held-out number. `triage-lab report` keeps the two apart.
+1. **Self-fulfilling in-sample.** Generators and the rules agents share an author. rules-v2 scores
+   1.000 on the six scenarios v1 was written against and 0.479 on the five held out (S06-A/B, S08,
+   S10-A/B); live 0.995 / 0.382. Quote the held-out number. `triage-lab report` keeps them apart.
 2. **Overlapping incidents are not modelled.** Each scenario has one cause. Real outages often stack
    (a burst during a slow-consumer episode). Not built yet.
 3. **Tiny n.** 11 scenarios. Report per-scenario results, not just the mean.
