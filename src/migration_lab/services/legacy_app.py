@@ -31,7 +31,9 @@ def main() -> None:
         ev = envelope("legacy", entity, row[0])
         if random.random() < read_control().get("bad_fraction", 0.0):   # S06 schema drift
             ev["schema_version"] = 2
-        mq.send(destination="/queue/legacy.events", body=json.dumps(ev))
+        # persistent: STOMP sends are non-persistent by default, so a broker restart would drop
+        # whatever is still queued (measured in docs/RESULTS.md section 6).
+        mq.send(destination="/queue/legacy.events", body=json.dumps(ev), headers={"persistent": "true"})
         # Pace on a schedule so the work time counts toward the interval; after a stall
         # (e.g. a lock wait) resume the rate instead of bursting to catch up.
         next_t = max(next_t + 1.0 / rate, time.monotonic() - 1.0)

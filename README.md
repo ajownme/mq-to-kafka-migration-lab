@@ -59,10 +59,12 @@ From 10 incidents recorded on the running stack and a crash test (all numbers in
 3. **Dead-letter volume depends on what is in flight.** A 240 s outage that hit while a backlog was
    draining dead-lettered about 5,000 events in 10 seconds (7,401 total). The same outage without a
    backlog: 2,410. Replay limits designed for the quiet case would have blocked the real one.
-4. **Crashes duplicate events; a version guard is what makes that harmless.** Across 20 kills of
-   the bridge and the consumer under load, nothing was lost and nothing was applied twice. With
-   the guard switched off, the same crashes applied 110 events twice, mostly from the consumer
-   re-reading after a restart rather than from the bridge.
+4. **Crashes duplicate events, and a broker crash can silently drop them.** Across 20 kills of
+   the bridge and the consumer under load, nothing was lost and nothing was applied twice. With the
+   upsert's version guard switched off, the same crashes applied 110 events twice. Killing the
+   brokers instead lost **47%** of the events the broker had confirmed: STOMP sends are
+   non-persistent by default, and Kafka needed ~50 s to recover, so a backlog built up in memory.
+   With persistent sends: 0 lost.
 
 Also found and fixed while building it: a config file read on every message that capped
 throughput at 330 msg/s, a bridge that showed "Up" while forwarding nothing, a latency metric that
@@ -79,7 +81,7 @@ measured the gap between messages, and a lag metric that froze when the consumer
 | see the incidents, with their correct and unsafe responses | [docs/SCENARIOS.md](docs/SCENARIOS.md) |
 | run it | [docs/SETUP.md](docs/SETUP.md) |
 | use the incident dataset | [docs/DATA-CONTRACT.md](docs/DATA-CONTRACT.md), release [`data-v1`](https://github.com/ajownme/mq-to-kafka-migration-lab/releases/tag/data-v1) |
-| see what's next: reverse lane, broker-crash test, schema contract | [docs/BACKLOG.md](docs/BACKLOG.md) |
+| see what's next: reverse lane, schema contract, observability | [docs/BACKLOG.md](docs/BACKLOG.md) |
 
 ## Quickstart
 
@@ -102,7 +104,7 @@ Windows notes and troubleshooting are in [docs/SETUP.md](docs/SETUP.md).
 |---|---|
 | Live stack, monitor, fault injector | **Runs** on Docker Desktop / WSL 2; every fault exercised |
 | Live recordings | **10 scenarios** recorded (2026-12-03), one run each; released as `data-v1` |
-| Delivery guarantees | **Tested** across 20 SIGKILLs of the bridge and consumer under load: 59,999 events, 0 lost, 0 applied twice, order kept per key ([RESULTS.md](docs/RESULTS.md#6-delivery-guarantees-under-crashes-verified-2026-12-04)). Broker crashes not yet tested |
+| Delivery guarantees | **Tested** with SIGKILLs under load ([RESULTS.md](docs/RESULTS.md#6-delivery-guarantees-under-crashes-verified-2026-12-04)): bridge and consumer (20 kills) and ActiveMQ and Kafka (6 kills). 0 lost, 0 applied twice, order kept per key after the fixes. A modern-DB crash is not yet tested |
 | Modern -> legacy lane, reconciliation, S07/S09 | **Planned** (B3) |
 | Schema registry / contract checks | **Planned** (P2) |
 

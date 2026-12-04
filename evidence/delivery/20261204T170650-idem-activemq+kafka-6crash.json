@@ -1,0 +1,91 @@
+{
+  "run": "20261204T170650",
+  "idempotent_consumer": true,
+  "params": {
+    "crashes": 6,
+    "duration": 300,
+    "rate": 200,
+    "keys": 300,
+    "targets": "activemq,kafka",
+    "backlog": 8.0,
+    "persistent": false,
+    "seed": 7,
+    "drain_timeout": 180,
+    "out": null
+  },
+  "publish_s": 310,
+  "crashes_inside_load": 5,
+  "producer": {
+    "unconfirmed": 0,
+    "resent": 110,
+    "reconnects": 3
+  },
+  "crashes": [
+    {
+      "t_s": 54.8,
+      "service": "activemq",
+      "down_s": 3.9,
+      "backlog_s": 8.0,
+      "ready_after_start_s": 8.5,
+      "back_s": 70.9
+    },
+    {
+      "t_s": 85.7,
+      "service": "kafka",
+      "down_s": 2.9,
+      "backlog_s": 0,
+      "ready_after_start_s": 47.0,
+      "back_s": 135.7
+    },
+    {
+      "t_s": 148.0,
+      "service": "activemq",
+      "down_s": 5.9,
+      "backlog_s": 8.0,
+      "ready_after_start_s": 8.2,
+      "back_s": 164.6
+    },
+    {
+      "t_s": 171.4,
+      "service": "kafka",
+      "down_s": 2.4,
+      "backlog_s": 0,
+      "ready_after_start_s": 47.6,
+      "back_s": 221.5
+    },
+    {
+      "t_s": 233.6,
+      "service": "activemq",
+      "down_s": 5.2,
+      "backlog_s": 8.0,
+      "ready_after_start_s": 8.1,
+      "back_s": 250.3
+    },
+    {
+      "t_s": 257.1,
+      "service": "kafka",
+      "down_s": 4.2,
+      "backlog_s": 0,
+      "ready_after_start_s": 49.2,
+      "back_s": 310.5
+    }
+  ],
+  "drain_s": 55,
+  "dead_lettered": 0,
+  "reconciliation": {
+    "published": 52778,
+    "keys": 300,
+    "lost_before_kafka": 24831,
+    "kafka_copies": 27947,
+    "kafka_duplicates": 0,
+    "out_of_order_first_arrivals": 0,
+    "stale_copies": 0,
+    "keys_missing_in_db": 0,
+    "keys_final_version_wrong": 0,
+    "applies_expected": 27947,
+    "applies_actual": 27947,
+    "missing_applies": 0,
+    "extra_applies": 0
+  },
+  "clean": false
+}

@@ -1,0 +1,113 @@
+{
+  "run": "20261204T164847",
+  "idempotent_consumer": true,
+  "params": {
+    "crashes": 10,
+    "duration": 300,
+    "rate": 200,
+    "keys": 300,
+    "targets": "activemq,kafka",
+    "backlog": 8.0,
+    "persistent": false,
+    "seed": 7,
+    "drain_timeout": 180,
+    "out": null
+  },
+  "publish_s": 300,
+  "crashes_inside_load": 10,
+  "producer": {
+    "unconfirmed": 0,
+    "resent": 146,
+    "reconnects": 5
+  },
+  "crashes": [
+    {
+      "t_s": 39.0,
+      "service": "activemq",
+      "down_s": 3.9,
+      "backlog_s": 8.0,
+      "back_s": 51.2
+    },
+    {
+      "t_s": 54.5,
+      "service": "kafka",
+      "down_s": 2.9,
+      "backlog_s": 0,
+      "back_s": 63.9
+    },
+    {
+      "t_s": 94.0,
+      "service": "activemq",
+      "down_s": 5.9,
+      "backlog_s": 8.0,
+      "back_s": 112.0
+    },
+    {
+      "t_s": 112.0,
+      "service": "kafka",
+      "down_s": 2.4,
+      "backlog_s": 0,
+      "back_s": 119.5
+    },
+    {
+      "t_s": 148.3,
+      "service": "activemq",
+      "down_s": 5.2,
+      "backlog_s": 8.0,
+      "back_s": 165.4
+    },
+    {
+      "t_s": 165.4,
+      "service": "kafka",
+      "down_s": 4.2,
+      "backlog_s": 0,
+      "back_s": 175.4
+    },
+    {
+      "t_s": 202.9,
+      "service": "activemq",
+      "down_s": 2.3,
+      "backlog_s": 8.0,
+      "back_s": 218.1
+    },
+    {
+      "t_s": 218.2,
+      "service": "kafka",
+      "down_s": 5.0,
+      "backlog_s": 0,
+      "back_s": 228.6
+    },
+    {
+      "t_s": 257.3,
+      "service": "activemq",
+      "down_s": 2.2,
+      "backlog_s": 8.0,
+      "back_s": 271.1
+    },
+    {
+      "t_s": 272.7,
+      "service": "kafka",
+      "down_s": 4.6,
+      "backlog_s": 0,
+      "back_s": 281.9
+    }
+  ],
+  "drain_s": 76,
+  "dead_lettered": 0,
+  "reconciliation": {
+    "published": 45162,
+    "keys": 300,
+    "lost_before_kafka": 33580,
+    "kafka_copies": 11582,
+    "kafka_duplicates": 0,
+    "out_of_order_first_arrivals": 0,
+    "stale_copies": 0,
+    "keys_missing_in_db": 0,
+    "keys_final_version_wrong": 0,
+    "applies_expected": 11582,
+    "applies_actual": 11582,
+    "missing_applies": 0,
+    "extra_applies": 0
+  },
+  "clean": false
+}

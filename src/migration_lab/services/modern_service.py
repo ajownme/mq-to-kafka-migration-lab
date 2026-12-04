@@ -68,6 +68,9 @@ def main() -> None:
     # 10 s instead of librdkafka's 5 min default so a late registration is picked up promptly.
     c = Consumer({"bootstrap.servers": env("KAFKA_BOOTSTRAP"), "group.id": "modern-service",
                   "auto.offset.reset": "earliest", "enable.auto.commit": True,
+                  # Commit only offsets stored after the DB write (or DLQ hand-off), not every
+                  # offset poll() returned: a crash between the two would otherwise skip an event.
+                  "enable.auto.offset.store": False,
                   "topic.metadata.refresh.interval.ms": 10000})
     c.subscribe(TOPICS)
     dlq = Producer({"bootstrap.servers": env("KAFKA_BOOTSTRAP")})
@@ -101,6 +104,7 @@ def main() -> None:
                 dlq.produce(DLQ, value=msg.value(), headers={"error_class": dlq_error_class})
                 dlq.poll(0)
             times.append((time.time() - t0) * 1000)
+            c.store_offsets(msg)
         if time.time() - last_emit >= 10:
             elapsed = time.time() - last_emit
             facts = {"consumer_idempotent": idempotent, "dlq_error_class": dlq_error_class,

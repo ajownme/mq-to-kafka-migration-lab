@@ -14,6 +14,9 @@
     the write, and the consumer auto-commits, so both resend after a crash. Instead of transactions
     end to end, the modern DB drops any version it has already passed. Measured: 0 double applies
     with the guard, 110 without, over the same 20 crashes.
+11. **Persistent messages on the legacy queue.** This costs disk writes on every send, and on this
+    HDD receipts lagged far behind. Without it, a broker restart dropped every queued event: 47%
+    of the test load when a Kafka outage had built a backlog.
 5. **Dead letters carry their failure class.** Whether a replay is safe depends on why an event
    failed (transient vs schema) and on whether the consumer is idempotent, not on how many there are.
 6. **Read-only monitoring.** The monitor reads statistics views and JMX; it holds no write path to

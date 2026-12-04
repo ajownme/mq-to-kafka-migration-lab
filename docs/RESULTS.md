@@ -120,60 +120,93 @@ because live behaviour differs from the textbook shape.
 ## 6. Delivery guarantees under crashes (verified, 2026-12-04)
 
 ```
-python scripts/delivery_test.py         # live stack up; ~7 min; JSON -> evidence/delivery/
+python scripts/delivery_test.py                                     # kill bridge + consumer, 20x
+python scripts/delivery_test.py --targets activemq,kafka --crashes 6 --backlog 8 [--persistent]
 ```
 
-A test producer sent 200 events/s for 300 s to ActiveMQ, spread over 300 keys with a version
-counter per key. Meanwhile the bridge and the modern service were each killed 10 times
-(`docker kill`, SIGKILL, no graceful shutdown), alternating every ~14 s and down 2-8 s each. All 20
-crashes fell inside the load. The script then waits for the modern DB to drain and reconciles
-every event across three places: what was sent, what is in Kafka (scanned from offset 0), and the
-modern DB's final `version` and `apply_count` per key ([delivery.py](../src/migration_lab/delivery.py)).
-Same seed and crash schedule in both runs; only the consumer's upsert differs.
+A test producer sends 200 events/s for 300 s to ActiveMQ, spread over 300 keys with a version
+counter per key. It counts an event as sent only once the broker confirms it with a STOMP receipt.
+If the broker goes away, it reconnects and resends every unconfirmed event under the same
+`event_id`. While the load runs, the script kills services with `docker kill` (SIGKILL, no graceful
+shutdown). It then waits for the modern DB to drain and reconciles every event across three places:
+what the broker confirmed, what is in Kafka (scanned from offset 0), and the modern DB's final
+`version` and `apply_count` per key ([delivery.py](../src/migration_lab/delivery.py)). The JSON for
+each run is in [`evidence/delivery/`](../evidence/delivery/). One run per configuration.
 
-| | Version-guarded upsert (default) | Naive upsert (`MODERN_IDEMPOTENT=false`) |
-|---|---|---|
-| Events sent | 59,999 | 59,999 |
-| Lost (never reached Kafka) | **0** | 0 |
-| Duplicate copies in Kafka (bridge redelivery) | 6 | 3 |
-| Arrived out of order per key | **0** | 0 |
-| Keys with a wrong final version | **0** | 0 |
-| Applies in the DB | **59,999 (one per event)** | 60,109 |
-| Events applied twice | **0** | **110** (3 from bridge duplicates, 107 from the consumer re-reading after a crash) |
-| Dead-lettered | 0 | 0 |
-| Drain time after load | 81 s | 50 s |
+### 6a. Killing the bridge and the consumer: nothing lost, nothing applied twice
 
-Evidence: [`evidence/delivery/`](../evidence/delivery/).
+20 kills, alternating between the bridge and the modern service every ~14 s, each down for 2-8 s.
+All of them happened during the load. The same seed and crash schedule were used throughout.
 
-What it shows:
+| | Version guard (default) | Naive upsert | Version guard, after the P1b fixes |
+|---|---|---|---|
+| Events confirmed by the broker | 59,999 | 59,999 | 59,998 |
+| Lost | **0** | 0 | **0** |
+| Duplicate copies in Kafka | 6 | 3 | 1 |
+| Arrived out of order per key | **0** | 0 | **0** |
+| Keys with a wrong final version | **0** | 0 | **0** |
+| Applies in the DB | **59,999 (one per event)** | 60,109 | **59,998** |
+| Events applied twice | **0** | **110** | **0** |
+
 - **The bridge is at-least-once, as designed.** It acks the ActiveMQ message only after Kafka
-  confirms the write, so a kill loses nothing but resends whatever Kafka had already taken (3-6
-  copies per 10 kills).
-- **The modern service also re-reads after a crash**, and more than the bridge resends: with
-  auto-commit, everything since the last offset commit (up to 5 s) is read again. That is where
-  107 of the 110 double applies came from.
+  confirms the write, so a kill loses nothing but resends whatever Kafka already had.
+- **The consumer re-reads more than the bridge resends.** With auto-commit, everything since the
+  last offset commit (up to 5 s) is read again after a restart. That is where 107 of the 110 double
+  applies in the naive run came from; the other 3 were bridge duplicates.
 - **The version guard turns at-least-once into effectively-once.** `WHERE records.version <
-  EXCLUDED.version` drops every resent or re-read copy. With it, 59,999 events became exactly
-  59,999 applies.
+  EXCLUDED.version` drops every resent or re-read copy.
 
-What this does **not** prove (not tested):
-- **Broker crashes.** Only the bridge and the consumer were killed, not ActiveMQ, Kafka or Postgres.
-  The legacy app and the test producer send STOMP messages without `persistent:true`, so ActiveMQ
-  holds them in memory. By that reading of the code, an ActiveMQ restart would lose queued events.
-  Not run.
-- **The consumer's commit window.** Auto-commit stores an offset when `poll()` returns the message,
-  before the DB write. A kill that lands after a background commit but before the write would lose
-  that event. That window is milliseconds wide, and no loss was seen in 20 kills, but it exists. The
-  fix is to store the offset after processing (`enable.auto.offset.store=false` + `store_offsets`).
-  Backlog.
-- **Ordering beyond one partition.** Each topic has one partition, so per-key order follows from
-  partition order. With more partitions it holds only because the bridge keys by `entity_id`.
-- **The producer's own retries.** The bridge's Kafka producer does not set `enable.idempotence`, so a
-  Kafka broker error could make it retry and duplicate or reorder. Kafka never failed in this test.
-- **Spread.** One run per mode.
+### 6b. Killing the brokers: non-persistent queues lost 47% of the events
+
+6 kills, alternating between ActiveMQ and Kafka. Before each ActiveMQ kill the bridge is stopped for
+8 s, so events are queued when the broker dies. After each kill the script waits until the broker
+serves again before it continues.
+
+| | Non-persistent sends (old default) | `persistent:true` + P1b fixes |
+|---|---|---|
+| Events confirmed by the broker | 52,778 | 52,029 |
+| **Lost (confirmed, never reached Kafka)** | **24,831 (47%)** | **0** |
+| Duplicate copies in Kafka | 0 | 174 |
+| Stale copies (older than one already in Kafka) | 0 | 13 |
+| Events applied twice / keys with a wrong final version | 0 / 0 | 0 / 0 |
+| Kafka serving again after a kill | 47-49 s | 62-66 s |
+| ActiveMQ serving again after a kill | 8-9 s | 9-11 s |
+| Events the producer had to resend | 110 | 21,227 |
+
+- **Where the loss comes from.** STOMP sends are non-persistent unless the sender asks otherwise, so
+  ActiveMQ keeps them in memory. A direct check (`python scripts/mq_persistence_probe.py
+  [--persistent]`) confirmed it: 1,001 queued non-persistent messages were gone after an ActiveMQ
+  restart, and 1,001 persistent ones all survived.
+- **Why the loss is so large.** It's an inference from the crash timeline, not separately measured:
+  after a Kafka kill the bridge can't forward for the ~50 s Kafka needs to recover, so events pile up
+  in ActiveMQ. The next ActiveMQ kill then wiped that whole backlog, not only the 8 s of staged
+  queue.
+- **Kafka recovery is slow on this disk.** After a SIGKILL, Kafka recovers 83 logs ("no clean
+  shutdown file") before it accepts clients again: 47-66 s on this HDD, against 2-4 s of actual
+  downtime.
+- **Durability has a cost.** With persistent sends, broker receipts lag far behind on this disk,
+  so each reconnect resent ~7,000 unconfirmed events (21,227 in total). They show up as Kafka
+  duplicates and stale copies, and the version guard drops them.
+
+**The fixes (P1b), all in the "after" runs:**
+- The legacy app sends with `persistent:true`.
+- The consumer stores an offset only after the DB write or the DLQ hand-off
+  (`enable.auto.offset.store=false`), which closes the window where a crash could skip an event.
+- The bridge's Kafka producer has `enable.idempotence=true`.
+
+The before/after comparison mixes two changes, the persistence flag and these fixes. Persistence is
+the one the loss mechanism points to.
+
+**Still not tested:**
+- **A modern Postgres crash.** The consumer dead-letters any DB error, and it never reconnects its DB
+  connection, so it would probably dead-letter every event after a DB restart. Reading the code
+  suggests this; it was not run.
+- **More than one partition.** Each topic has one partition, so per-key order follows from partition
+  order. With more partitions it holds because the bridge keys by `entity_id`.
+- **Spread.** One run per configuration.
 
 ## 7. Not measured yet
 
-- **Broker crashes** (ActiveMQ, Kafka, Postgres) during the delivery test (section 6).
+- **A modern Postgres crash** during the delivery test, and repeat runs of it (section 6).
 - **Repeat live runs.** One recording per scenario, so there is no spread.
 - **The reverse lane** (modern -> legacy) and its scenarios S07/S09.

@@ -25,7 +25,7 @@ def test_naive_consumer_double_applies_duplicates():
 def test_loss_and_out_of_order_are_reported():
     topic = [("k1", 2, "b"), ("k1", 1, "a"), ("k1", 3, "d")]   # k2 never reached Kafka
     r = reconcile(PUB, topic, {"k1": (3, 2)})
-    assert r.lost_at_bridge == 1 and r.out_of_order_first_arrivals == 1
+    assert r.lost_before_kafka == 1 and r.out_of_order_first_arrivals == 1
     assert r.keys_missing_in_db == 1 and not r.clean
 
 

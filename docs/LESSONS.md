@@ -79,7 +79,7 @@ Lesson: validate the telemetry pipeline with no faults first, then one fault at 
   topic's offsets before the first failure had created it.
 
 
-## 5. Most duplicates came from the consumer, not the bridge
+## 5. Crash tests: duplicates came from the consumer, loss came from the broker
 
 Detail: [RESULTS.md section 6](RESULTS.md#6-delivery-guarantees-under-crashes-verified-2026-12-04).
 
@@ -90,6 +90,14 @@ Detail: [RESULTS.md section 6](RESULTS.md#6-delivery-guarantees-under-crashes-ve
 - **So the defence belongs at the sink.** Tuning the bridge would not have fixed most of the
   duplicates. A version check in the upsert absorbs both sources, and the test proves it end to end
   instead of assuming it.
-- **A clean result still has gaps.** The test killed only the processes in between, never a broker.
-  Reading the code for what was *not* killed found two risks: non-persistent STOMP sends, and an
-  offset stored before the DB write. Both are listed as untested rather than left out.
+- **A clean result was hiding the bigger risk.** Killing only the processes in between, nothing
+  was lost. Killing the brokers lost 47% of the events ActiveMQ had confirmed. The bridge did
+  nothing wrong: STOMP sends are non-persistent by default, so the queue lived in memory, and a
+  Kafka outage had just filled it. One header (`persistent:true`) took the loss to 0.
+- **A 3-second kill is a 50-second outage.** After SIGKILL, Kafka replays its logs ("no clean
+  shutdown file") before serving clients: 47-66 s on this disk. Outage budgets should use recovery
+  time, not downtime.
+- **My first broker test was wrong, and the numbers looked plausible anyway.** It killed Kafka every
+  ~55 s, faster than Kafka recovers, so Kafka was down for most of the run and 74% of events were
+  lost. Kafka's own logs showed it never reached "started" between kills. The test now waits until
+  each broker serves again. The bad run is kept in `evidence/delivery/invalid/`, out of the results.

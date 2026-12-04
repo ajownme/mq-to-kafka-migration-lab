@@ -68,7 +68,9 @@ class Bridge(stomp.ConnectionListener):
 def main() -> None:
     tel = Telemetry(env("TELEMETRY_PATH", "/telemetry/bridge.jsonl"), "bridge")
     ensure_topics(env("KAFKA_BOOTSTRAP"), TOPIC)
-    producer = Producer({"bootstrap.servers": env("KAFKA_BOOTSTRAP")})
+    # Idempotent producer: librdkafka's internal retries after a broker error cannot duplicate
+    # or reorder messages within a partition.
+    producer = Producer({"bootstrap.servers": env("KAFKA_BOOTSTRAP"), "enable.idempotence": True})
     conn = stomp.Connection([(env("MQ_HOST"), int(env("MQ_STOMP_PORT")))])
     bridge = Bridge(conn, producer, tel)
     conn.set_listener("bridge", bridge)
