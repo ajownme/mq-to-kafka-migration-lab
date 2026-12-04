@@ -48,7 +48,7 @@ reports an incident loses points here, which a lead-time score alone cannot do.
 - [x] **Precision penalty** for over-citation (evidence formula above).
 - [x] **Noise sweeps**: `triage-lab robustness` (multiplicative noise 0.1-0.5, 10-30% dropped
   samples, 5 seeds). See [RESULTS.md](RESULTS.md#2-robustness-to-noisy-telemetry-verified-rules-agent).
-- [ ] **Live** snapshots scored alongside synthetic ones (B5, in progress).
+- [x] **Live** snapshots scored alongside synthetic ones (B5): [RESULTS.md](RESULTS.md#5-live-stack-verified-2026-12-03).
 - [ ] LLM-agent **cost/latency** column per diagnosis (needs B2).
 
 ## Feedback loop (backlog B7)

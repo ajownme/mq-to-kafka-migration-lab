@@ -38,7 +38,8 @@ From `triage-lab eval` + `triage-lab report` on synthetic snapshots (details and
 
 The gap between those two columns is the point. A rule set scores 0.99 on the incidents its author
 had in mind and 0.48 on the ones they didn't: a renamed error class, a consumer that stopped instead
-of slowing down, a planned batch that looks like a burst. That is the bar an LLM agent has to clear.
+of slowing down, a planned batch that looks like a burst. That is the bar an LLM agent has to clear. On the live stack it drops further (0.865 / 0.363): real
+telemetry broke assumptions the synthetic data had baked in, such as where a write burst backs up.
 The harness also caught itself being gamed: a constant guesser once scored 1.0 on early-warning lead
 time, and fixing that is written up in [docs/LESSONS.md](docs/LESSONS.md).
 
@@ -79,7 +80,7 @@ triage-lab autonomy-demo              # graduated autonomy for dead-letter repla
 | `naive` and `rules` agents | **Built, tested** |
 | 11 scenarios (S01-S06, S08, S10 with variants) | **Built**, synthetic snapshots |
 | Live stack, monitor, fault injector | **Runs** on Docker Desktop / WSL 2; every fault exercised. S03 calibrated (bridge at 0.15 CPU) |
-| Live snapshots scored (B5) | **In progress**: see [RESULTS.md](docs/RESULTS.md#5-live-stack-b5) |
+| Live snapshots scored (B5) | **Done** for 10 scenarios (one run each): rules 0.865 in-sample / 0.363 held-out live, see [RESULTS.md](docs/RESULTS.md#5-live-stack-verified-2026-12-03) |
 | Graduated-autonomy executor | **Built, tested, dry run only** (replay not wired to Kafka) |
 | LLM agent | **Written, tested with a fake client only.** Real run needs `ANTHROPIC_API_KEY` (B2) |
 | Modern -> legacy bridge lane, S07, S09 | **Planned** ([docs/BACKLOG.md](docs/BACKLOG.md)) |

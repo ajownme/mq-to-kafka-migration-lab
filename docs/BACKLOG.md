@@ -19,8 +19,19 @@
 - [ ] **B3. Modern -> legacy bridge lane** (lighter, fewer event types), with a unit test for the
       echo guard (origin tagging) and a conflict-detection hook.
 - [ ] **B4. Scenarios S06-S10** (see `docs/SCENARIOS.md` notes), each with a look-alike where possible.
-- [ ] **B5. Record real snapshots** from live runs of S01-S05 and add them next to the synthetic ones.
-      Known live-vs-synthetic differences from B1 (see `docs/ARCHITECTURE.md`, known gaps):
+- [x] **B5. Record real snapshots.** 10 scenarios recorded live (2026-12-03, `scripts/record_live.py`,
+      `snapshots-live/`) and scored: rules 0.865 in-sample / 0.363 held-out live vs 0.991 / 0.479
+      synthetic. See `docs/RESULTS.md` section 5. Open decisions from what live showed:
+  - [ ] **S01 ground truth.** Live, the backlog is consumer lag, not CDC lag. Decide whether
+        `required_signals` should name `consumer_group_lag` and whether the synthetic generator should
+        follow the live shape. (Changing it after seeing scores must be written up as such.)
+  - [ ] **Throttle semantics.** A pinned throttle is not saturation (S10-B live: 0.99 throttle,
+        3 queued). Decide whether S03/S10-B ground truth should require queue growth or a
+        throughput ceiling rather than throttle alone.
+  - [ ] **Chunked DLQ replay.** Live S05-A left 7,401 dead letters, over the 5,000 guard cap. Add
+        chunked replay to the executor instead of raising the cap.
+  - [ ] **Repeat runs.** One recording per scenario; record each 3x for spread.
+      Earlier live-vs-synthetic notes from B1 (see `docs/ARCHITECTURE.md`, known gaps):
   - [x] **S03 calibrated live (2026-11-18).** Bridge limit 1.0 -> 0.15 CPU and live ramp 50 -> 900
         eps over 1080 s: throttle 0.61 by t=300 s, pinned at 1.0 from 540 s, queue backs up from
         ~960 s (spec onset 960 s). The bridge batches harder under pressure, so it keeps up long
@@ -29,8 +40,6 @@
   - [ ] S03 live confounder: the batch job's scheduled 10-min run fires during the ramp (write
         rate spikes at t=420 and 1020 s). Keep it (a realistic look-alike) or pause the schedule
         while recording.
-  - [ ] S01: live CDC lag stays small (Debezium keeps up); the burst shows mainly as write rate,
-        `top_writer` and consumer lag. Decide whether that is the honest live S01.
   - [ ] S04: lock signals are intermittent (50 locked rows of 20,000, so the app hits one about
         every 80 s). Decide whether the injector should lock a larger row set.
   - [ ] Facts are static per snapshot and `record` keeps the last emitted value; `top_writer` can

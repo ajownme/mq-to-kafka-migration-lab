@@ -76,7 +76,20 @@ Lesson: validate the telemetry pipeline with no faults first, then one fault at 
 | S03 ramp | saturation at 360 eps on a 1.0 CPU bridge | no saturation at 1.0 CPU; recalibrated to 0.15 CPU (see 3) |
 
 The rules agent's S01 signature requires CDC lag > 30 s, which the live stack never produces. An
-agent tuned on the synthetic S01 would misdiagnose the real one.
+agent tuned on the synthetic S01 would misdiagnose the real one, and the scored live run confirmed
+it (2026-12-03): live S01 scored **0.19** ("benign") against 1.00 synthetic. CDC lag stayed at or below
+1.1 s while consumer lag reached 121,926 events. Monitoring CDC lag alone would have shown a healthy
+pipeline in the middle of the incident.
+
+The same live run confirmed lesson 3 on the negative controls: the rules agent called **both** benign
+S10 scenarios `capacity_saturation` (live false-positive rate 1.000, synthetic 0.500). Full numbers:
+[RESULTS.md, section 5](RESULTS.md#5-live-stack-verified-2026-12-03).
+
+**Guards meet real volumes.** The synthetic S05-A dead-letter queue held 480 events; live it held
+7,401 after a 240 s outage at the live event rate. The replay guard's 5,000-event batch cap would
+block the automatic replay even though the diagnosis was right. Limits written against synthetic
+volumes need re-deriving from the platform's real throughput. Here the right change is chunked
+replay, not a bigger cap.
 
 ## 6. Environment effects are first-class failure modes
 

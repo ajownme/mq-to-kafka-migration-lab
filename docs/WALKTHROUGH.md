@@ -130,6 +130,7 @@ Every line above is also an entry in an audit log with the reversal path.
 ## 6. Same incident, live
 
 `scripts/record_live.py S05-A` reproduces this on the Docker stack: it flips the injector's `fail`
-switch for 240 s so every write by the modern service fails with `connection_refused`, then records the real telemetry into `snapshots-live/S05-A.json`. Live behaviour
-differs from the synthetic snapshot in ways that matter. See
-[RESULTS.md, section 5](RESULTS.md#5-live-stack-b5).
+switch for 240 s so every write by the modern service fails with `connection_refused`, then records the real telemetry into `snapshots-live/S05-A.json`. The rules agent scores
+1.00 on it live too, but the dead-letter queue holds 7,401 events instead of 480, over the replay
+guard's 5,000 cap, so the automatic replay would be blocked. See
+[RESULTS.md, section 5](RESULTS.md#5-live-stack-verified-2026-12-03).

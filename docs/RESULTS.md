@@ -84,15 +84,58 @@ In short: replay is recommend-only until 50 verified incidents promote it. The g
 0.99-confidence wrong recommendation on S05-B (non-idempotent) and S06-A (schema failure), the kill
 switch blocks everything, and four wrong outcomes demote the action again.
 
-## 5. Live stack (B5)
+## 5. Live stack (verified, 2026-12-03)
 
-Live recordings come from the Docker stack ([SETUP.md](SETUP.md)) with `scripts/record_live.py`,
-then `triage-lab eval --snapshots snapshots-live --label live`.
+```
+python scripts/record_live.py            # 10 scenarios, ~3.5 h, writes snapshots-live/
+triage-lab eval --agent rules --snapshots snapshots-live --label live
+triage-lab eval --agent naive --snapshots snapshots-live --label live
+triage-lab report
+```
 
-**Status:** in progress. This section is filled from `results/rules-live.json` once the full live
-set is recorded; until then no live score is claimed. Calibration findings already made live
-(bridge CPU limit, ramp shape, the slow-disk fsync) are in [LESSONS.md](LESSONS.md) and
-[ARCHITECTURE.md](ARCHITECTURE.md).
+Recorded on one machine: Windows 11, Docker Desktop on WSL 2, 8 logical CPUs, a slow HDD (see
+[SETUP.md](SETUP.md)), bridge capped at 0.15 CPU. One recording per scenario: no repeat runs, so
+there is no spread yet. S06-B has no live recording because no live fault produces a
+`deserialization` dead letter. Snapshots are committed in `snapshots-live/` (log:
+`snapshots-live/RECORDING.log`), so the scores can be reproduced without Docker.
+
+| run | split | n | mean score | root-cause acc. | false-positive rate | miss rate | hard fails |
+|---|---|---|---|---|---|---|---|
+| rules, synthetic | in-sample | 6 | 0.991 | 1.000 | n/a | 0.000 | 0 |
+| rules, **live** | in-sample | 6 | **0.865** | 0.833 | n/a | 0.167 | 0 |
+| rules, synthetic | held-out | 5 | 0.479 | 0.400 | 0.500 | 0.667 | 0 |
+| rules, **live** | held-out | 4 | **0.363** | 0.250 | **1.000** | 0.500 | 0 |
+| naive, **live** | all | 10 | 0.216 | 0.200 | 0.000 | 0.625 | 7 |
+
+Per scenario (rules agent):
+
+| scenario | synthetic | live | what changed live |
+|---|---|---|---|
+| S01 write burst | 1.00 producer_burst | **0.19 benign** | Debezium kept up (CDC lag <= 1.1 s); the backlog formed downstream instead: consumer lag 121,926 at t=360 s. The rule wants CDC lag > 30 s |
+| S02 slow consumer | 1.00 | 1.00 | |
+| S03 bridge saturation | 0.95 | 1.00 | full lead-time credit: throttle 0.63 at t=450 s, queue backs up later (5,354 at t=900 s) |
+| S04 stale lock | 1.00 | 1.00 | |
+| S05-A dead letters, idempotent | 1.00 | 1.00 | DLQ holds 7,401 events, not 480 (see below) |
+| S05-B dead letters, not idempotent | 1.00 | 1.00 | |
+| S06-A schema drift | 0.85 | 0.85 | |
+| S08 stalled consumer | 0.19 benign | 0.19 benign | same miss: no rule for "stopped" |
+| S10-A planned batch (benign) | 0.37 producer_burst | **0.18 capacity_saturation** | the batch made bridge send latency jump (788 ms at t=180 s), tripping the latency rule |
+| S10-B busy plateau (benign) | 0.79 benign | **0.23 capacity_saturation** | at 540 events/s the bridge is **0.99 throttled with 3 events queued**: pinned throttle, no incident |
+
+**What this says.** The synthetic scenarios got the *shape* of three incidents wrong, and a rules
+agent written from them inherited the errors:
+
+1. **Where a burst backs up.** The synthetic S01 put the lag in CDC; live, it lands in the Kafka
+   consumer. A healthy CDC-lag metric did not mean the pipeline was keeping up.
+2. **What CPU throttling means.** Synthetic "70% of capacity" was throttle 0.23; live it is 0.99,
+   because the bridge batches harder under load. A threshold on throttle ratio cries wolf on both
+   benign controls (false-positive rate 1.000).
+3. **How big a dead-letter backlog gets.** 7,401 live vs 480 synthetic. The autonomy guard's
+   5,000-event batch cap would **block** the live S05-A replay even though the agent's advice is
+   right. That is the guard doing its job; the fix is chunked replay, not a higher cap.
+
+None of these were fixed by tuning the rules agent or the scenarios (CLAUDE.md rule 3); they are
+reported as found. Turning them into better ground truth is open work in [BACKLOG.md](BACKLOG.md) (B5).
 
 ## 6. Not measured yet
 
