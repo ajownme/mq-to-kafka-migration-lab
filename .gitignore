@@ -9,3 +9,4 @@ results/
 telemetry/*.jsonl
 .DS_Store
 telemetry/control.json
+dist/
