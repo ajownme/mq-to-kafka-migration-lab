@@ -14,7 +14,7 @@ RAMP_END="${RAMP_END:-900}"
 mkdir -p "$(dirname "$PHASES")"
 : > "$PHASES"
 
-inj() { "$PY" -m triage_lab.injector "$@"; }
+inj() { "$PY" -m migration_lab.injector "$@"; }
 phase() { echo "$(date +%s) $1" >> "$PHASES"; echo "[$(date +%T)] $1"; }
 lag() {
   tail -n 1 telemetry/modern.jsonl | "$PY" -c \
@@ -37,6 +37,6 @@ phase S05_outage;   inj outage --n 120                     # blocks for the outa
 phase S05_recover;  sleep 120; drain
 phase S04_lock;     inj stale-lock --n 240                 # blocks while holding the lock
 phase S04_recover;  sleep 60; drain
-phase S03_ramp;     "$PY" -c "from triage_lab.injector import faults; faults.ramp(50, $RAMP_END, 300)"
+phase S03_ramp;     "$PY" -c "from migration_lab.injector import faults; faults.ramp(50, $RAMP_END, 300)"
 phase S03_recover;  inj clear; sleep 120
 phase end

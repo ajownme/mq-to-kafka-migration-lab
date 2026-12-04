@@ -1,6 +1,6 @@
 import json
 
-from triage_lab.telemetry.record import record_snapshot
+from migration_lab.telemetry.record import record_snapshot
 
 
 def test_record_buckets_and_merges(tmp_path):

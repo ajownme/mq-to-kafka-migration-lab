@@ -1,4 +1,4 @@
-from triage_lab.telemetry.synth import gen_s01, gen_s03
+from migration_lab.telemetry.synth import gen_s01, gen_s03
 
 
 def test_deterministic():

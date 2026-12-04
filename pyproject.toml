@@ -3,20 +3,19 @@ requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "mq-to-kafka-triage-lab"
+name = "mq-to-kafka-migration-lab"
 version = "0.1.0"
-description = "Synthetic legacy-modernization lab: MQ-Kafka event bridge, CDC, a read-only AI triage agent, and an eval harness"
+description = "Legacy MQ to Kafka migration lab: ActiveMQ-Kafka event bridge, Debezium CDC, fault injection, and a versioned incident dataset recorded from the live pipeline"
 requires-python = ">=3.11"
 license = "MIT"
 dependencies = ["pyyaml>=6.0"]
 
 [project.optional-dependencies]
-agent = ["anthropic>=0.40"]
 services = ["confluent-kafka>=2.5", "stomp.py>=8.1", "psycopg[binary]>=3.2"]
 dev = ["pytest>=8", "ruff>=0.6"]
 
 [project.scripts]
-triage-lab = "triage_lab.cli:main"
+migration-lab = "migration_lab.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

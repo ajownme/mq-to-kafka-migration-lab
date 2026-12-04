@@ -36,7 +36,7 @@ Published as GitHub release assets (tag `data-v<N>`), built by `python scripts/p
 **Point-in-time rule.** To evaluate at time `t`, a consumer must use only samples with
 `t_s <= t`, and the facts from `fact_history` entries with `t_s <= t`, merged with
 `fact_overrides`. Facts in the top-level `facts` field are end-of-window and would leak the future.
-The reference implementation is `Snapshot.upto()` in `src/triage_lab/telemetry/schema.py`.
+The reference implementation is `Snapshot.upto()` in `src/migration_lab/telemetry/schema.py`.
 
 ## Scenario file
 

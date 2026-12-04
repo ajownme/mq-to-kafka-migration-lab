@@ -6,9 +6,9 @@ import pytest
 pytest.importorskip("stomp")
 pytest.importorskip("confluent_kafka")
 
-from triage_lab.services.bridge import Bridge
-from triage_lab.services.common import envelope
-from triage_lab.services.modern_service import SchemaValidationError, error_class, parse
+from migration_lab.services.bridge import Bridge
+from migration_lab.services.common import envelope
+from migration_lab.services.modern_service import SchemaValidationError, error_class, parse
 
 
 class FakeConn:

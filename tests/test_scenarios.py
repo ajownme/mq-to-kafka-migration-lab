@@ -1,5 +1,4 @@
-from triage_lab.evals.scenarios import expand, load_spec
-from triage_lab.evals.scoring import flat_signals
+from migration_lab.scenarios import expand, flat_signals, load_spec
 
 
 def test_weights_sum_to_one(scenarios_path):

@@ -1,10 +1,22 @@
 # Decisions
 
-1. **Synthetic, not a copy of anything real.** Safe to publish, and it lets the failure modes be designed and labeled.
-2. **Replay mode first.** A reviewer can run the evals without Docker or an API key; live mode proves the telemetry is realistic.
-3. **Tier 2, read-only agent.** Recommend, don't act. Autonomy is earned per action type (see `AUTONOMY.md`).
-4. **Machine-checkable ground truth.** Free-text ground truth cannot be scored reliably; tags and signal names can.
-5. **Look-alike scenario pairs.** They test diagnosis, not just detection.
-6. **Hard-fail caps.** A confident, unsafe answer must not be able to score well on other components.
-7. **Honest baselines.** `naive` shows the harness bites; `rules` shows it can be passed; neither is the product.
-8. **Heavier legacy->modern lane than the reverse.** Matches how strangler migrations actually evolve.
+1. **Synthetic, not a copy of anything real.** Safe to publish, and it lets the failure modes be
+   designed and labeled.
+2. **Fixed capacity, no autoscaling.** Hard CPU and memory limits make load cause realistic breakage
+   instead of the platform quietly absorbing it.
+3. **Calibrate faults on the real stack; don't assume them.** S03 did not reproduce at 1.0 CPU, so
+   the bridge limit was measured down to 0.15 CPU. The synthetic models were later corrected to
+   match the live recordings.
+4. **`event_id` + `origin` on every event from day one.** This enables echo-loop prevention,
+   idempotent upserts and (planned) reconciliation and write-conflict detection.
+5. **Dead letters carry their failure class.** Whether a replay is safe depends on why an event
+   failed (transient vs schema) and on whether the consumer is idempotent, not on how many there are.
+6. **Read-only monitoring.** The monitor reads statistics views and JMX; it holds no write path to
+   any system.
+7. **Heavier legacy->modern lane than the reverse.** Matches how strangler migrations actually evolve.
+8. **Incidents published behind a data contract.** Consumers (the AI triage repo) depend on a
+   versioned, checksummed dataset, not on this code. A ground-truth change is a new release with
+   notes.
+9. **Machine-checkable ground truth.** Every incident is labeled with taxonomy values (cause,
+   evidence signals, safe and unsafe actions), so anything that consumes it can be scored
+   automatically.

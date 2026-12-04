@@ -1,6 +1,6 @@
 from collections import deque
 
-from triage_lab.services.monitor import summarize_locks, top_writer, writers
+from migration_lab.services.monitor import summarize_locks, top_writer, writers
 
 
 def row(pid, state, app="legacy.app", wait=None, query="", query_start=0, query_s=0.0,

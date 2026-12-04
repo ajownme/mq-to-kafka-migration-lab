@@ -1,64 +1,40 @@
-# Backlog (in priority order)
+# Backlog
 
-- [x] **B1. Bring the live stack up and fix what breaks.**
-  - [x] Stack cold-starts from scratch (2026-10-30, Docker Desktop / WSL 2): image tags pinned,
-        health checks + restart policies, `synchronous_commit=off` (fsync ~565 ms on this disk),
-        CDC registered, telemetry JSONL appears. Fixed: modern-service crash on missing DLQ topic,
-        bridge zombie after a failed produce (now exits and is restarted), bridge latency measured
-        as inter-message gap, consumer not seeing a late-created CDC topic for 5 min.
-  - [x] Every injector fault runs and moves its scenario's required signals (`make fault-smoke`,
-        `scripts/phase_report.py`). S03 is the exception: see the S03 item under B5.
-        Fixed on the way: `read_control()` read per message capped the consumer near 330 msg/s
-        (now cached 1 s); legacy app pacing ignored work time (capped ~165 eps); `--n` was passed
-        to the wrong parameter for `ramp`; `burst` now triggers the real batch job.
-  - [x] Emitters: new read-only `monitor` service (`legacy_write_rate_per_s`, `cdc_source_lag_s`
-        via Debezium Jolokia, `db_*`, fact `top_writer`); modern service emits facts
-        `consumer_idempotent`, `dlq_error_class`, `dlq_event_age_s`; `record` merges emitted facts.
-- [ ] **B2. Run the LLM agent for real.** `make eval-llm`, k >= 5 runs, inspect failures, record
-      mean/spread, tokens, latency. Do not edit scenarios to help it.
-- [ ] **B3. Modern -> legacy bridge lane** (lighter, fewer event types), with a unit test for the
-      echo guard (origin tagging) and a conflict-detection hook.
-- [ ] **B4. Scenarios S06-S10** (see `docs/SCENARIOS.md` notes), each with a look-alike where possible.
-- [x] **B5. Record real snapshots.** 10 scenarios recorded live (2026-12-03, `scripts/record_live.py`,
-      `snapshots-live/`) and scored. See `docs/RESULTS.md`. Decisions from what live showed:
-  - [x] **S01 ground truth (2026-12-04).** Either lag signal satisfies the evidence entry
-        (alternatives in `required_signals`). Logged in RESULTS.md section 6.
-  - [x] **Throttle semantics (2026-12-04).** S03 needs rising load or a growing queue besides
-        throttle (`lead_requires_any`); synthetic throttle model recalibrated to live. Queue growth
-        alone was considered and rejected: live, the queue only grows ~120 s before onset, and its
-        earlier rise coincided with the scheduled batch job.
-  - [x] **rules-v2:** burst and capacity rules rewritten from the live findings. Fixes live S01/S03,
-        adds a new false alarm on live S10-B (reported, not tuned).
-  - [x] **Chunked DLQ replay.** Live S05-A left 7,401 dead letters, over the 5,000 guard cap. The
-        executor now replays in chunks of <= 5,000 (budget 4), kill switch re-checked per chunk.
-  - [ ] **Repeat runs.** One recording per scenario; record each 3x for spread.
-      Earlier live-vs-synthetic notes from B1 (see `docs/ARCHITECTURE.md`, known gaps):
-  - [x] **S03 calibrated live (2026-11-18).** Bridge limit 1.0 -> 0.15 CPU and live ramp 50 -> 900
-        eps over 1080 s: throttle 0.61 by t=300 s, pinned at 1.0 from 540 s, queue backs up from
-        ~960 s (spec onset 960 s). The bridge batches harder under pressure, so it keeps up long
-        after it is fully throttled; a 360 eps saturation would have pinned throttle at 1.0 from
-        ~200 eps and erased the warning gradient. Synthetic S03 and its ground truth unchanged.
-  - [ ] S03 live confounder: the batch job's scheduled 10-min run fires during the ramp (write
-        rate spikes at t=420 and 1020 s). Keep it (a realistic look-alike) or pause the schedule
-        while recording.
-  - [ ] S04: lock signals are intermittent (50 locked rows of 20,000, so the app hits one about
-        every 80 s). Decide whether the injector should lock a larger row set.
-  - [ ] Facts are static per snapshot and `record` keeps the last emitted value; `top_writer` can
-        change over a recording. Record windows that end at the evaluation time, or add
-        `--facts-at`.
-- [x] **B6. Eval hardening:** noise sweeps and dropped samples (`triage-lab robustness`), held-out
-      scenarios (S06, S08, S10), precision penalty for over-citation, `evidence_departed` for lead
-      time, per-scenario report (`triage-lab report` -> `results/REPORT.md`).
-- [x] **B7. Feedback loop:** `triage-lab report`: root-cause and action accuracy, false-positive
-      rate (benign controls), miss rate, coverage, hard fails and a confusion table, split into
-      in-sample vs held-out because the labels and the rules agent share an author (labeling bias).
-      Not done: time-to-triage (needs a watch mode, B12) and labels from a second person.
-- [x] **B8. Graduated-autonomy sandbox** (`executor/`): dead-letter replay behind six guards, audit
-      log, kill switch, promote/demote logic, `triage-lab autonomy-demo`. Dry run only: the replay
-      itself is not wired to Kafka. See `docs/AUTONOMY.md`.
-- [~] **B9. Demo:** `scripts/demo.sh` (replay mode, ~2 min) is built and runs. Not done: the
-      recording itself (`asciinema rec -c scripts/demo.sh`) and a live-stack version.
-- [x] **B10. CI:** pushed to github.com/ajownme/mq-to-kafka-triage-lab (renamed from strangler-triage-lab, 2026-12-04); CI passes (first run green, 2026-12-03).
-- [~] **B11. Publish:** public on GitHub, MIT license, secrets scan done. Open: the employer/IP items in
-      `docs/PUBLISHING-CHECKLIST.md` (only the owner can confirm) and a fresh-clone test.
-- [ ] **B12. Watch mode:** run an agent periodically against live telemetry files, not just snapshots.
+IDs are kept from the original combined project. Agent, eval and autonomy items (B2, B6-B8, B12)
+moved to [ai-incident-triage-agents](https://github.com/ajownme/ai-incident-triage-agents).
+
+## Done
+- [x] **B1. Live stack** on Docker Desktop / WSL 2: ActiveMQ, Kafka (KRaft), Debezium, two Postgres
+      databases, the bridge, the modern service, the batch job and a read-only monitor. Pinned
+      images, health checks, restart policies. Every taxonomy signal and fact has a live emitter.
+- [x] **B4. Scenarios** S01-S06, S08, S10 (with variants), each with a live fault.
+- [x] **B5. Live recordings.** All 10 recordable scenarios recorded live (2026-12-03), compared with
+      synthetic (`scripts/compare_live.py`). S03 calibrated (bridge 0.15 CPU, 2026-11-18).
+      Ground truth corrected after the live run (S01, S03), logged in the AI repo's change log.
+- [x] **Data contract + release `data-v1`** (`docs/DATA-CONTRACT.md`, `scripts/package_data.py`).
+- [x] **B10. CI** green on GitHub.
+
+## Next
+- [ ] **P1. Delivery-guarantees test.** Under load, kill and restart the bridge and the modern
+      service repeatedly (e.g. 20 times), then count end to end: events published vs applied,
+      duplicates, and per-key ordering. Target: a measured "0 lost, 0 double-applied, order kept
+      per key across N crashes", or an honest report of what breaks. Needs a per-event audit (the
+      `event_id` already on every event) and a reconciliation script.
+- [ ] **B3. Reverse lane (modern -> legacy)** through the bridge, plus S07 (reverse-lane failure)
+      and S09 (write conflict from near-simultaneous updates on both sides). Add a reconciliation
+      check that both databases agree. This is the core of running two systems side by side.
+- [ ] **P2. Schema contract.** Versioned event schemas (JSON Schema or Avro) with a compatibility
+      check in CI. S06 (schema drift) then becomes a contract violation the pipeline can catch.
+- [ ] **P3. Observability.** Prometheus + Grafana for the signals the monitor emits. Include an
+      end-to-end lag panel (source commit to consumer apply). S01 showed CDC lag alone hides
+      incidents.
+- [ ] **P4. Resolve the S04 lock-wait magnitude** (live p95 451 s against a 5 s lock timeout;
+      docs/RESULTS.md section 1): check which sessions the monitor counts.
+- [ ] **Repeat live runs** (3x per scenario) for spread, then release `data-v1.1`.
+- [ ] **B5 leftovers:**
+  - The S03 live confounder: the scheduled batch job fires during the ramp. Keep it, or pause it
+    while recording.
+  - Facts are static per snapshot (`--facts-at`).
+- [ ] **B9. Demo recording** of a live fault: inject, watch the signals move, record.
+- [ ] **B11. Publish checklist:** the employer/IP items in `docs/PUBLISHING-CHECKLIST.md` (owner to
+      confirm) and a fresh-clone test.

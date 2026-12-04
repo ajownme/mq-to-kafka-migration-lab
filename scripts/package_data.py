@@ -20,7 +20,7 @@ def main(version: str) -> None:
     out = ROOT / "dist" / f"data-v{version}"
     shutil.rmtree(out, ignore_errors=True)
     out.mkdir(parents=True)
-    subprocess.run([sys.executable, "-m", "triage_lab.cli", "gen-snapshots", "--out",
+    subprocess.run([sys.executable, "-m", "migration_lab.cli", "gen-snapshots", "--out",
                     str(out / "snapshots")], check=True, cwd=ROOT, stdout=subprocess.DEVNULL)
     shutil.copy(ROOT / "scenarios" / "incident-scenarios.yaml", out)
     shutil.copytree(ROOT / "snapshots-live", out / "snapshots-live")

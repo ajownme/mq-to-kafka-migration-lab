@@ -2,7 +2,7 @@ import argparse
 
 from . import faults
 
-p = argparse.ArgumentParser(prog="python -m triage_lab.injector")
+p = argparse.ArgumentParser(prog="python -m migration_lab.injector")
 p.add_argument("fault", choices=["burst", "slow-consumer", "ramp", "stale-lock", "outage",
                                  "schema-drift", "stall", "clear"])
 p.add_argument("--n", type=int, help="burst: rows | slow-consumer: ms | ramp, stale-lock, "

@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from triage_lab.services import common
+from migration_lab.services import common
 
 
 @pytest.fixture

@@ -1,11 +1,12 @@
 """Record eval-length live snapshots (backlog B5) by replaying each scenario's timeline on the
-live stack, then bucketing the telemetry window with `triage-lab record`.
+live stack, then bucketing the telemetry window with `migration-lab record`.
 
 Prereq: stack up (`make apps-up`), CDC registered, `docker` on PATH, run from the repo root.
     python scripts/record_live.py                    # all scenarios, about 3.5 hours
     python scripts/record_live.py S05-A S08          # a subset
 Writes snapshots-live/<id>.json (same file names as the synthetic set) and a log line per
-scenario to snapshots-live/RECORDING.log. Then: triage-lab eval --snapshots snapshots-live --label live
+scenario to snapshots-live/RECORDING.log. Then: python scripts/compare_live.py, and package a dataset
+release with python scripts/package_data.py.
 
 Between scenarios it clears faults, deletes the DLQ topic and restarts the modern service (so
 dead letters and in-process facts from one scenario do not leak into the next), then waits for
@@ -22,8 +23,8 @@ import threading
 import time
 from pathlib import Path
 
-from triage_lab.injector import faults
-from triage_lab.telemetry.record import record_snapshot
+from migration_lab.injector import faults
+from migration_lab.telemetry.record import record_snapshot
 
 OUT = Path("snapshots-live")
 TELEMETRY = sorted(str(p) for p in Path("telemetry").glob("*.jsonl"))

@@ -23,8 +23,8 @@ Ground truth (cause, location, required signals, acceptable and forbidden action
 | v1.1 | db lock | Long batch transaction blocks app queries | verify, then wait/chunk | S04 | idea |
 
 "Live" means a snapshot recorded from the running stack exists in `snapshots-live/` (see
-`scripts/record_live.py`). S06-S10 were added after the `rules` baseline was written and it was not
-tuned to them: they double as held-out checks (`docs/RESULTS.md`).
+`scripts/record_live.py`). S06-S10 were added after the first triage agent was written and it was not
+tuned to them: in the [AI repo](https://github.com/ajownme/ai-incident-triage-agents) they serve as held-out checks.
 
 Dropped on purpose: echo/event loop (prevented by design, so it's a unit test of the bridge's echo
 guard, not an agent scenario), standalone redelivery (folded into S05-B).

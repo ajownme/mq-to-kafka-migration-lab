@@ -1,112 +1,111 @@
-# mq-to-kafka-triage-lab
+# mq-to-kafka-migration-lab
 
-**Can an AI agent triage incidents in a half-migrated system, and how would you know?**
+**A legacy message-queue system being migrated to Kafka, built for real, broken on purpose, and
+measured.**
 
 When a legacy system is replaced piece by piece (the *strangler fig* pattern), old and new run side
-by side: a message queue on one side, Kafka on the other, a bridge and change-data-capture in
-between. The hardest incidents live in those joints. A lag spike might be a write burst, a slow
-consumer, a saturated bridge, a stalled pipeline, or nothing at all.
+by side. Events cross from a message queue to Kafka through a bridge, and database changes stream
+across through change-data-capture. The hardest incidents happen at those joints. This lab runs that
+setup in Docker, injects the faults such systems really have, and records what the pipeline does.
 
-This lab builds that system for real, breaks it on purpose, and **scores** a triage agent on its
-diagnoses: right cause, right evidence, safe action, honest confidence, and how early it saw the
-problem coming.
+```mermaid
+flowchart LR
+  subgraph Legacy
+    APP[Legacy app] --> MQ[(ActiveMQ)]
+    APP --> LDB[(Legacy Postgres)]
+    BATCH[Batch job] --> LDB
+  end
+  subgraph Bridge
+    BR[mq-kafka-bridge]
+    CDC[Debezium CDC]
+  end
+  subgraph Modern
+    K[(Kafka)]
+    MS[Modern service]
+    MDB[(Modern Postgres)]
+    DLQ[(Dead-letter topic)]
+  end
+  MQ --> BR --> K
+  LDB --> CDC --> K
+  K --> MS --> MDB
+  MS -->|failures| DLQ
+  FI{{Fault injector}} -.-> BATCH & BR & MS & LDB
+  MON[[Read-only monitor]] -.-> LDB & CDC & BR & MS
+```
 
-- **A live stack** (Docker): ActiveMQ + Postgres (legacy), Kafka + Postgres (modern), an MQ-Kafka
-  event bridge, Debezium CDC, a batch job and a read-only monitor.
-- **A fault injector** for the incidents such systems really have: write bursts, slow consumers,
-  CPU-capped bridge saturation, stale DB locks, downstream outages with dead letters, schema drift,
-  stalled consumers.
-- **11 scenarios with machine-checkable ground truth**, including look-alikes and benign negative
-  controls that punish an agent for crying wolf.
-- **A read-only triage agent** (tier 2: diagnoses and recommends, cannot act) and an **eval harness**
-  that grades it.
-- **A sandboxed autonomy demo** (tier 3): one action, dead-letter replay, behind deterministic guards,
-  an audit log, a kill switch and graduated promotion/demotion.
+## What this demonstrates
 
-Everything is **synthetic**: no real company code, data or architecture.
+| Area | In this repo |
+|---|---|
+| MQ -> Kafka bridging | STOMP consumer -> Kafka producer with acks, redelivery on failure, an echo guard on `origin`, and fail-fast exit instead of a silent zombie ([bridge.py](src/migration_lab/services/bridge.py)) |
+| Change-data-capture | Debezium 2.7 on Postgres logical replication into Kafka; lag via JMX/Jolokia |
+| Consumer design | idempotent upserts keyed by `event_id`, a dead-letter topic with failure class and event age, schema-version validation |
+| Capacity and backpressure | a CPU-capped bridge calibrated until it saturates realistically ([RESULTS.md](docs/RESULTS.md#2-s03-calibration-making-a-bridge-saturate-realistically-verified-2026-11-18)) |
+| Fault injection | write bursts, slow and stalled consumers, load ramps, stale DB locks, downstream outages, schema drift, all switched at runtime |
+| Observability | read-only collection from `pg_stat_activity`, `pg_stat_user_tables`, JMX, and service telemetry |
+| Operations | pinned images, health checks, restart policies, a fault smoke test, CI |
+| Data engineering | live incidents recorded into a versioned, checksummed dataset with a written contract ([DATA-CONTRACT.md](docs/DATA-CONTRACT.md)) |
 
-## Results at a glance
+## Three things the live pipeline showed
 
-From `triage-lab eval` + `triage-lab report`, on synthetic snapshots and on 10 scenarios recorded
-from the live Docker stack (details and commands in [docs/RESULTS.md](docs/RESULTS.md)):
+From 10 incidents recorded on the running stack (all numbers in [RESULTS.md](docs/RESULTS.md)):
 
-| Agent | Written-for scenarios, synthetic / live | Held-out, synthetic / live | False alarms on benign controls (live) |
-|---|---|---|---|
-| `naive` (thresholds + canned runbooks) | 0.305 / 0.296 | 0.112 / 0.105 | 0 of 2, but 7 forbidden actions |
-| `rules` v1 (written from synthetic data) | 0.950 / 0.815 | 0.367 / 0.363 | 2 of 2 |
-| `rules-v2` (two rules rewritten from live data) | **1.000 / 0.995** | 0.479 / 0.382 | 2 of 2 |
-| `llm` | not measured (needs an API key, backlog B2) | | |
+1. **The CDC lag dashboard would have stayed green during a real backlog.** In a batch write burst,
+   Debezium's own lag peaked at 18.6 s, but the Kafka consumer fell **121,926 events** behind. The
+   lag moved one hop downstream. Watch end-to-end lag, not only the connector's metric.
+2. **A bridge pinned at 99% CPU throttle was healthy.** Under load it batches harder, so it stays fully
+   throttled long before it actually falls behind. It saturated only at about 770 events/s against
+   about 480 for full throttle. Alerting on throttle alone pages people for a busy, healthy bridge.
+3. **Dead-letter volume depends on what is in flight.** A 240 s outage that hit while a backlog was
+   draining dead-lettered about 5,000 events in 10 seconds (7,401 total). The same outage without a
+   backlog: 2,410. Replay limits designed for the quiet case would have blocked the real one.
 
-Three things stand out:
-- **Rules score high on the incidents their author had in mind and poorly on the ones they
-  didn't:** a renamed error class, a consumer that stopped instead of slowing down, a planned batch
-  that looks like a burst.
-- **The live stack broke the synthetic data's assumptions.** A write burst backed up in the
-  consumer, not in CDC. A bridge pinned at 99% CPU throttle was still keeping up. A rules agent
-  written from the synthetic data inherited both errors.
-- **Rewriting the rules from live data fixed those and created a new false alarm.** That is the
-  bar an LLM agent has to clear.
-
-The answer key was corrected once after the live run, in the open:
-[change log](docs/RESULTS.md#6-answer-key-change-log). The harness also caught itself being gamed: a constant guesser once
-scored 1.0 on early-warning lead time ([docs/LESSONS.md](docs/LESSONS.md)).
+Also found and fixed while building it: a config file read on every message that capped
+throughput at 330 msg/s, a bridge that showed "Up" while forwarding nothing, a latency metric that
+measured the gap between messages, and a lag metric that froze when the consumer paused
+([LESSONS.md](docs/LESSONS.md)).
 
 ## Start here
 
 | If you want to... | Read |
 |---|---|
-| understand what was learned | [docs/LESSONS.md](docs/LESSONS.md) |
-| see every number and the command that produced it | [docs/RESULTS.md](docs/RESULTS.md) |
-| follow one incident end to end | [docs/WALKTHROUGH.md](docs/WALKTHROUGH.md) |
-| see the incidents | [docs/SCENARIOS.md](docs/SCENARIOS.md) |
-| see how scoring works and why | [docs/EVAL-DESIGN.md](docs/EVAL-DESIGN.md) |
-| see the system | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) |
-| see how far autonomy goes, and where it stops | [docs/AUTONOMY.md](docs/AUTONOMY.md) |
+| see what was learned | [docs/LESSONS.md](docs/LESSONS.md) |
+| see the measurements and the commands behind them | [docs/RESULTS.md](docs/RESULTS.md) |
+| see the components and design choices | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/DECISIONS.md](docs/DECISIONS.md) |
+| see the incidents, with their correct and unsafe responses | [docs/SCENARIOS.md](docs/SCENARIOS.md) |
 | run it | [docs/SETUP.md](docs/SETUP.md) |
+| use the incident dataset | [docs/DATA-CONTRACT.md](docs/DATA-CONTRACT.md), release [`data-v1`](https://github.com/ajownme/mq-to-kafka-migration-lab/releases/tag/data-v1) |
+| see what's next: delivery-guarantees test, reverse lane, schema contract | [docs/BACKLOG.md](docs/BACKLOG.md) |
 
-## Quickstart (replay mode: no Docker, no API key, ~1 minute)
+## Quickstart
 
+Replay mode, no Docker:
 ```bash
 python -m venv .venv && source .venv/bin/activate    # Windows: .venv\Scripts\activate
-pip install -e ".[dev]"
+pip install -e ".[dev,services]"
 pytest -q
-triage-lab gen-snapshots              # synthetic snapshots for all 11 scenarios
-triage-lab eval --agent rules         # per-scenario scores
-triage-lab eval --agent naive         # watch the hard fails
-triage-lab report                     # accuracy, false-positive rate, confusions -> results/REPORT.md
-triage-lab robustness --agent rules   # scores under noisy / missing telemetry
-triage-lab autonomy-demo              # graduated autonomy for dead-letter replay (dry run)
+migration-lab gen-snapshots            # synthetic incidents
+python scripts/compare_live.py         # what each fault did live vs synthetic
 ```
 
-`make` targets wrap these. On Windows without `make`, see [docs/SETUP.md](docs/SETUP.md).
+Live mode (Docker, ~3 GB RAM): `make apps-up`, `make register-cdc`, then
+`python -m migration_lab.injector burst` (or `ramp`, `outage`, `stale-lock`, ...). Full steps,
+Windows notes and troubleshooting are in [docs/SETUP.md](docs/SETUP.md).
 
 ## Status
 
 | Part | State |
 |---|---|
-| Snapshot schema, generators, scoring, eval runner, report, robustness, CLI | **Built, tested** (59 tests) |
-| `naive` and `rules` agents | **Built, tested** |
-| 11 scenarios (S01-S06, S08, S10 with variants) | **Built**, synthetic snapshots |
-| Live stack, monitor, fault injector | **Runs** on Docker Desktop / WSL 2; every fault exercised. S03 calibrated (bridge at 0.15 CPU) |
-| Live snapshots scored (B5) | **Done** for 10 scenarios (one run each): rules 0.865 in-sample / 0.363 held-out live, see [RESULTS.md](docs/RESULTS.md#5-live-stack-verified-2026-12-03) |
-| Graduated-autonomy executor | **Built, tested, dry run only** (replay not wired to Kafka) |
-| LLM agent | **Written, tested with a fake client only.** Real run needs `ANTHROPIC_API_KEY` (B2) |
-| Modern -> legacy bridge lane, S07, S09 | **Planned** ([docs/BACKLOG.md](docs/BACKLOG.md)) |
+| Live stack, monitor, fault injector | **Runs** on Docker Desktop / WSL 2; every fault exercised |
+| Live recordings | **10 scenarios** recorded (2026-12-03), one run each; released as `data-v1` |
+| Delivery guarantees (no loss, no duplicates, ordering) | **Designed, not yet proven by a test**: next item (P1) |
+| Modern -> legacy lane, reconciliation, S07/S09 | **Planned** (B3) |
+| Schema registry / contract checks | **Planned** (P2) |
 
-## Layout
+## Companion repo
 
-```
-scenarios/incident-scenarios.yaml   source of truth: taxonomy, scoring, scenarios + ground truth
-src/triage_lab/telemetry/           snapshot schema, synthetic generators, recorder, perturbation
-src/triage_lab/agents/              naive, rules, llm (read-only: never import executor/)
-src/triage_lab/evals/               scoring, scenario loader, runner, report
-src/triage_lab/executor/            tier-3 sandbox: guards, promotion, executor, demo
-src/triage_lab/services/            live-stack services (bridge, modern service, legacy app, ...)
-src/triage_lab/injector/            live fault injector
-scripts/                            fault smoke test, live recording
-docs/                               see "Start here"
-```
+[ai-incident-triage-agents](https://github.com/ajownme/ai-incident-triage-agents) uses these
+incidents to build and evaluate AI triage agents. One result from there: a rules agent written from
+the synthetic data diagnosed the live write burst as "benign".
 
-## License
-
-MIT, see [LICENSE](LICENSE).
+Everything here is synthetic: no real company code, data or architecture. MIT license.

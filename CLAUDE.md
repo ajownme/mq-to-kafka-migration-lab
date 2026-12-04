@@ -1,46 +1,44 @@
 # CLAUDE.md: project guide
 
 ## What this is
-`mq-to-kafka-triage-lab`: synthetic legacy+modern event stack, a read-only AI triage agent, and an
-eval harness. It is a public portfolio project. Read `README.md` (status table) and
-`docs/BACKLOG.md` (what to do next) first.
+`mq-to-kafka-migration-lab`: a legacy MQ + modern Kafka pipeline (strangler-fig migration) in
+Docker, with Debezium CDC, a fault injector, a read-only monitor, and a recorder that turns live
+incidents into a versioned dataset. Public portfolio project. The companion repo
+`ai-incident-triage-agents` consumes the dataset. Read `README.md`, then `docs/BACKLOG.md`.
 
 ## Hard rules (do not break these)
 1. **Synthetic only.** Never add real company names, code, schemas, topic names, hostnames or
    numbers. The bridge is called `mq-kafka-bridge`. Keep names generic.
-2. **The agent is read-only by construction.** Agents receive a `Snapshot` and return a
-   `Diagnosis`. Never give an agent a DB/queue/container handle or any write capability. Autonomy
-   work lives only in the sandboxed executor described in `docs/AUTONOMY.md`.
-3. **Do not tune the data or the scorer to make numbers go up.** The synthetic generators and the
-   `rules` agent have the same author, so a high score is not evidence. If a scenario fails,
-   report it; only change the agent honestly or fix a real harness bug.
-4. **Ground truth must be machine-checkable** (signals, tags, taxonomy values). Free text goes in `notes`.
-5. **Label verified vs unverified.** Anything not actually run (Docker stack, live LLM) must say so
-   in docs and code comments until it has been run.
-6. **No unverified claims about results.** Any metric in docs must come from a command in the repo.
+2. **Monitoring is read-only.** The monitor and the recorder read statistics and telemetry; they
+   never write to a system under observation.
+3. **Do not fit the data to a result.** Live recordings are never edited. If a synthetic model
+   disagrees with live, fix the model from the measured data and say so in docs.
+4. **Ground truth must be machine-checkable** (signals, tags, taxonomy values). Free text goes in
+   `notes`. A ground-truth change means a new dataset release with notes (`docs/DATA-CONTRACT.md`).
+5. **Label verified vs unverified.** Anything not actually run must say so in docs.
+6. **No unverified claims about results.** Any number in docs must come from a command in the repo.
+   Check the full series, not a few sampled points.
 
 ## Commands
 ```
-make install | install-all | test | lint | eval | eval-naive | eval-llm
-triage-lab gen-snapshots | eval --agent rules|rules-v2|naive|llm [--only S03] [--fail-under 0.9] [--label live]
-triage-lab report | robustness --agent rules | autonomy-demo | record
-make infra-up | register-cdc | apps-up | down | fault-smoke   # live stack (verified)
-python -m triage_lab.injector burst|slow-consumer|ramp|stale-lock|outage|schema-drift|stall|clear
-python scripts/record_live.py [S01 S05-A ...]                  # live snapshots, ~3.5 h for all
+make install | install-all | test | lint | snapshots | dataset
+make infra-up | register-cdc | apps-up | down | fault-smoke | record-live   # live stack
+migration-lab gen-snapshots | record telemetry/*.jsonl --scenario ID --out FILE
+python -m migration_lab.injector burst|slow-consumer|ramp|stale-lock|outage|schema-drift|stall|clear
+python scripts/record_live.py [S01 S05-A ...]      # live snapshots, ~3.5 h for all
+python scripts/compare_live.py                     # live vs synthetic table
+python scripts/package_data.py 1                   # dataset release -> dist/
 ```
-Python 3.11+. Tests: `pytest -q` (must stay green). CI: `.github/workflows/ci.yml` (green on GitHub).
+Python 3.11+. `pytest -q` must stay green. CI: `.github/workflows/ci.yml`. On Windows without
+make, see `docs/SETUP.md`.
 
 ## Conventions
 - Scenarios: edit `scenarios/incident-scenarios.yaml`, then add a generator in
-  `telemetry/synth.py` (deterministic, seeded, noisy baselines, a look-alike confounder where
-  one exists). Use `/new-scenario`.
+  `telemetry/synth.py` (deterministic, seeded, noisy baselines, a look-alike confounder where one
+  exists) and a live fault in `injector/faults.py`.
 - Every event carries `event_id` + `origin` (see `services/common.py: envelope`). Keep it.
 - New signal or fact: add it to the taxonomy first (`test_scenarios.py` enforces this).
-- Prefer small, tested changes. Update `docs/SCENARIOS.md` status and `docs/BACKLOG.md` as you go.
 
 ## Current focus
-See `docs/BACKLOG.md`. Done: B1, B4 (except S07/S09), B5 (live snapshots scored, rules-v2), B6, B7,
-B8 (dry run, chunked replay), B10. Open: B11 (employer/IP checklist items, owner to confirm), repeat live runs, B3 (reverse bridge lane + S07/S09),
-B9 recording, B12 watch mode, B2 (LLM agent; no API key available, optional).
-Any answer-key change goes in the change log in `docs/RESULTS.md` section 6, with the numbers
-from before. Keep `rules` (v1) unchanged as the baseline.
+`docs/BACKLOG.md`: P1 delivery-guarantees test, then B3 reverse lane + reconciliation, P2 schema
+contract, P3 observability.

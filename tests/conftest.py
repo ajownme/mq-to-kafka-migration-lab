@@ -13,7 +13,7 @@ def scenarios_path():
 
 @pytest.fixture(scope="session")
 def snapshots_dir(tmp_path_factory):
-    from triage_lab.cli import main
+    from migration_lab.cli import main
     out = tmp_path_factory.mktemp("snaps")
     main(["gen-snapshots", "--scenarios", str(SCENARIOS), "--out", str(out)])
     return out

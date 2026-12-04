@@ -1,25 +1,19 @@
-.PHONY: install install-all test snapshots eval eval-naive eval-llm lint infra-up apps-up down register-cdc fault-smoke
+.PHONY: install install-all test snapshots dataset lint infra-up apps-up down register-cdc fault-smoke record-live
 
 install:
 	pip install -e ".[dev]"
 
 install-all:
-	pip install -e ".[dev,agent,services]"
+	pip install -e ".[dev,services]"
 
 test:
 	pytest -q
 
 snapshots:
-	triage-lab gen-snapshots
+	migration-lab gen-snapshots
 
-eval: snapshots
-	triage-lab eval --agent rules
-
-eval-naive: snapshots
-	triage-lab eval --agent naive
-
-eval-llm: snapshots
-	triage-lab eval --agent llm
+dataset:          # incident dataset release -> dist/incident-dataset-v1.zip
+	python scripts/package_data.py 1
 
 lint:
 	ruff check src tests scripts
@@ -39,3 +33,6 @@ register-cdc:
 fault-smoke:     # live stack must be up with CDC registered; ~45 min
 	bash scripts/fault_smoke.sh results/fault-smoke.phases
 	python scripts/phase_report.py results/fault-smoke.phases
+
+record-live:      # live stack up with CDC registered; ~3.5 h for all scenarios
+	python scripts/record_live.py

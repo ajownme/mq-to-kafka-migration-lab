@@ -3,7 +3,7 @@
 Honesty note: these generators and the baseline `rules` agent are written by the same author, so
 a high rules score is a harness sanity check, NOT evidence of a smart agent. Real evidence comes
 from (a) the LLM agent, (b) held-out scenarios, (c) noise sweeps, (d) real recorded runs of the
-live stack (`triage-lab record`). See docs/EVAL-DESIGN.md.
+live stack (`migration-lab record`). See docs/EVAL-DESIGN.md.
 """
 from __future__ import annotations
 

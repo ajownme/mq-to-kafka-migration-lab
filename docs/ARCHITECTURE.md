@@ -31,8 +31,9 @@ flowchart LR
   BR --> TEL
   MS --> TEL
   LDB --> TEL
-  TEL --> TA[Triage agent: tier 2, read-only]
-  TA --> EV[Eval harness]
+  TEL --> REC[Recorder: snapshots]
+  REC --> DS[(Incident dataset release)]
+  DS -.->|consumed by| AI[AI triage agents repo]
 ```
 
 ## Components
@@ -45,20 +46,19 @@ flowchart LR
 | modern service | consumes bridge events and CDC, upserts modern DB, DLQs failures | runs (verified 2026-10-30), including the DLQ path and fault switches |
 | monitor | read-only collector: legacy DB stats (`pg_stat_activity`, `pg_stat_user_tables`) and Debezium lag (Jolokia) -> telemetry | runs (verified 2026-10-30) |
 | fault injector | host-side CLI + `telemetry/control.json` runtime switches | every fault has run (`make fault-smoke`) |
-| triage agent | reads a `Snapshot`, returns a `Diagnosis` | rules/naive tested; LLM untested live |
-| eval harness | replays snapshots, scores diagnoses; `report`, `robustness` | built, tested |
-| executor (tier 3) | guards, promotion/demotion, kill switch, audit log for dead-letter replay | built, tested, **dry run only** (no Kafka replay wired) |
+| recorder + dataset | telemetry JSONL -> `Snapshot`; `scripts/record_live.py`, `scripts/package_data.py` | 10 scenarios recorded live (2026-12-03), released as `data-v1` |
 
 ## Design decisions that matter
 - **Bidirectional but asymmetric (by design; only the legacy->modern lane is built).** Legacy->modern is the heavy lane (more event types); modern->legacy will be light (few event types, backlog B3). This mirrors strangler-fig migrations.
 - **Fixed capacity, no autoscaling.** Container CPU/memory limits are hard, so load bursts cause realistic breakage instead of the platform quietly absorbing them.
 - **Origin on every event** (`origin`, `event_id`, `version`) from day one. It enables echo-loop prevention and write-conflict triage once both lanes exist.
-- **Two modes.** *Live*: real containers, telemetry written as JSONL. *Replay*: recorded or synthetic `Snapshot` files, so reviewers can run the evals in seconds with no infrastructure.
-- **Read-only observability.** The agent sees metrics, lag, queue depth, session info and facts. It cannot reach the systems.
+- **Two modes.** *Live*: real containers, telemetry written as JSONL. *Replay*: recorded or synthetic `Snapshot` files, so anyone can work with the incidents in seconds with no infrastructure.
+- **Read-only observability.** The monitor and the recorder only read: statistics views, JMX, telemetry files. Whatever consumes the dataset (for example the triage agents) never gets a handle on the systems.
+- **Incidents as a product.** Recorded snapshots are published as a versioned, checksummed dataset ([DATA-CONTRACT.md](DATA-CONTRACT.md)), so consumers depend on a contract, not on this repo's code.
 
 ## Telemetry signals
 See `taxonomy.telemetry_signals` and `fact_keys` in `scenarios/incident-scenarios.yaml`. Services emit
-them via `telemetry/emitter.py`; `triage-lab record` buckets them into a `Snapshot`.
+them via `telemetry/emitter.py`; `migration-lab record` buckets them into a `Snapshot`.
 
 ## Known gaps
 - Docker Desktop on a slow disk: per-commit fsync measured ~565 ms, so both Postgres containers run with

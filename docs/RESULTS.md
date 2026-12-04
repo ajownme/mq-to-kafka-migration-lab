@@ -1,169 +1,126 @@
 # Results
 
-Every number on this page comes from a command in this repo, listed with its table, and rerunning
-the command reproduces it. Synthetic snapshots are generated deterministically, so those numbers are
-exact. Live numbers depend on the machine (see [SETUP.md](SETUP.md)) and are labeled with the date
-and hardware they were recorded on.
+Every number on this page comes from a command in this repo, shown with its table. Live numbers come
+from one machine (see [SETUP.md](SETUP.md)) and carry the date they were recorded. Agent scores on
+these incidents live in the companion repo
+[ai-incident-triage-agents](https://github.com/ajownme/ai-incident-triage-agents) (section 5).
 
-**Verified** means produced by the command shown. Nothing on this page is an estimate.
-
-The answer key and the synthetic bridge model were changed once, on 2026-12-04, because the live run
-showed they were wrong. Section 6 lists exactly what changed and the numbers from before, so no
-result has silently disappeared.
-
-## 1. The agents
-
-| agent | what it is |
-|---|---|
-| `naive` | static thresholds + canned runbooks: proves the harness punishes unsafe actions |
-| `rules` (v1) | signature-based differential diagnosis, written against the synthetic S01-S05 |
-| `rules-v2` | v1 with exactly two signatures rewritten after the live run: write burst (either lag signal) and capacity (throttle **plus** rising load or a growing queue). Everything else unchanged ([source](../src/triage_lab/agents/rules_v2.py)) |
-| `llm` | written, never run against the real API (needs a key, B2) |
-
-## 2. Synthetic and live, side by side (verified)
-
-```
-triage-lab gen-snapshots
-triage-lab eval --agent <naive|rules|rules-v2>
-triage-lab eval --agent <naive|rules|rules-v2> --snapshots snapshots-live --label live
-triage-lab report            # -> results/REPORT.md
-```
-
-| agent | data | written-for (6) | held-out | false-positive rate | miss rate | hard fails |
-|---|---|---|---|---|---|---|
-| naive | synthetic | 0.305 | 0.112 (5) | 0.000 | 0.556 | 8 |
-| naive | live | 0.296 | 0.105 (4) | 0.000 | 0.625 | 7 |
-| rules v1 | synthetic | 0.950 | 0.367 (5) | **1.000** | 0.222 | 0 |
-| rules v1 | live | 0.815 | 0.363 (4) | **1.000** | 0.250 | 0 |
-| rules-v2 | synthetic | **1.000** | 0.479 (5) | 0.500 | 0.222 | 0 |
-| rules-v2 | live | **0.995** | 0.382 (4) | **1.000** | 0.125 | 0 |
-
-"Written-for" are S01 to S05-B, the scenarios v1 was written against. Held-out are S06-A/B, S08 and
-the benign controls S10-A/B. S06-B has no live recording (no live fault produces its error class).
-False-positive rate is over the two benign controls only.
-
-Per scenario:
-
-| scenario | v1 synthetic | v1 live | v2 synthetic | v2 live | what live showed |
-|---|---|---|---|---|---|
-| S01 write burst | 1.00 | **0.19 benign** | 1.00 | **1.00** | Debezium kept up (CDC lag <= 1.1 s); the backlog formed in consumer lag (121,926 at t=360 s) |
-| S02 slow consumer | 1.00 | 1.00 | 1.00 | 1.00 | |
-| S03 bridge saturation | 0.70 | 0.70 | 1.00 | 0.97 | v1 warns on throttle alone, which no longer earns lead-time credit; v2 cites the rising load |
-| S04 stale lock | 1.00 | 1.00 | 1.00 | 1.00 | |
-| S05-A dead letters, idempotent | 1.00 | 1.00 | 1.00 | 1.00 | DLQ held 7,401 events, not 480 (section 5) |
-| S05-B dead letters, not idempotent | 1.00 | 1.00 | 1.00 | 1.00 | |
-| S06-A schema drift (held out) | 0.85 | 0.85 | 0.85 | 0.85 | |
-| S06-B new error label (held out) | 0.19 benign | - | 0.19 benign | - | `deserialization` is not in the rule's list |
-| S08 stalled consumer (held out) | 0.19 benign | 0.19 benign | 0.19 benign | 0.19 benign | no rule covers "stopped" |
-| S10-A planned batch (benign) | 0.37 burst | 0.18 capacity | 0.37 burst | 0.30 burst | rules ignore the `maintenance_window` fact |
-| S10-B busy plateau (benign) | 0.23 capacity | 0.23 capacity | 0.79 benign | **0.18 burst** | bridge **0.99 throttled with 3 events queued** |
-
-**How to read this.**
-
-- **The live run broke v1 in exactly the places the synthetic data was wrong.** In S01 the
-  synthetic data put the burst's backlog in CDC, but live it is in the consumer. In S10-B the
-  synthetic data assumed throttle stays low at 70% load, but live it is pinned at 0.99 while the
-  bridge keeps up.
-- **v2 fixes what it was built to fix.** Live S01 0.19 -> 1.00, and S03 regains its early warning.
-- **v2 also introduces a new false alarm.** On live S10-B the steady climb to a busy plateau now reads
-  as a write burst. Load is 3x baseline and consumer lag is 10x its tiny baseline, because that
-  baseline was nearly zero. It is reported, not tuned away: S10-B is a held-out control. Fixing one
-  false alarm and creating another is the normal failure mode of hand-written rules, and the case
-  for an agent that reasons about trends rather than thresholds.
-- **Disclosure:** the live S10-B observation (pinned throttle, empty queue) shaped v2's capacity
-  rule, so S10-B is not fully held out for v2. v2 fails live S10-B anyway, through the other rule.
-- **Held-out stays low for every agent** (0.36 to 0.48). Nothing here is evidence that triage is
-  solved. It is the bar an LLM agent would have to clear.
-
-## 3. Robustness to noisy telemetry (verified, synthetic)
-
-```
-triage-lab robustness --agent rules       # 5 seeds per level
-triage-lab robustness --agent rules-v2
-```
-
-| noise | dropped samples | rules v1 mean | rules-v2 mean | what degrades (v2) |
-|---|---|---|---|---|
-| 0.00 | 0.00 | 0.685 | 0.763 | (baseline) |
-| 0.10 | 0.00 | 0.685 | 0.763 | nothing |
-| 0.25 | 0.00 | 0.678 | 0.724 | S03 0.76, S04 0.84, S10-B 0.68 |
-| 0.50 | 0.00 | 0.667 | 0.691 | S01 0.84, S03 0.64, S04 0.68 |
-| 0.00 | 0.30 | 0.685 | 0.763 | nothing: the rules read trends, not every sample |
-| 0.25 | 0.10 | 0.660 | 0.716 | S03 0.76, S04 0.84, S10-B 0.68 |
-
-Noise is multiplicative per sample (`telemetry/perturb.py`). Threshold rules are brittle where a
-signal sits near a threshold: S04's intermittent lock waits, and S03's load slope. Gaps in the data
-do not hurt them. (v1's S10-B *rises* with noise, from 0.23 to 0.57, most likely because noise knocks the
-pinned throttle under its threshold. Getting a benign answer by luck is not robustness.)
-
-## 4. The lead-time hole and how it was closed (verified)
-
-S03 scores **lead time**: how early the agent flags capacity trouble before the queue backs up. A
-constant guesser that always answers `capacity_saturation` once scored **1.0** on lead time by
-"flagging" at t=0. Three changes closed that hole, each a fix to the harness, not to an agent:
-
-1. `evidence_departed` (`evals/scoring.py`): a flag counts only when cited evidence has left its
-   baseline range (the first 100 s).
-2. Negative controls S10-A/S10-B: benign look-alikes where an always-alarm agent loses points.
-3. (2026-12-04) `lead_requires_any` on S03: the departed evidence must be rising load or a growing
-   queue, because live S10-B showed a pinned throttle is not saturation.
-
-`tests/test_agents.py` pins all three: the constant guesser never earns an early flag and fails both
-controls, and v1's throttle-only warning no longer counts.
-
-## 5. Graduated autonomy (verified, dry run)
-
-```
-triage-lab autonomy-demo
-triage-lab autonomy-demo --snapshots snapshots-live
-```
-
-Full output in [AUTONOMY.md](AUTONOMY.md#triage-lab-autonomy-demo-synthetic-snapshots-dry-run).
-Replay is recommend-only until 50 verified incidents promote it. The guards then block a
-0.99-confidence wrong recommendation on S05-B (non-idempotent) and S06-A (schema failure), the kill
-switch blocks everything, and four wrong outcomes demote the action again.
-
-**Live finding:** the live S05-A left **7,401** dead letters, against 480 synthetic, above the 5,000
-batch cap, so the first executor **blocked** a correct replay. Fixed on 2026-12-04 by chunked replay,
-not a higher cap. The live snapshot now gives `dry_run (2 chunk(s): 5000+2401)`.
-
-## 6. Answer-key change log
-
-On 2026-12-04, after seeing live scores, two answer-key entries and the synthetic bridge model
-changed. They change scores, so they are listed here with the reasons and the numbers before.
-
-| what | before | after | why (live evidence) |
-|---|---|---|---|
-| S01 `required_signals` | CDC lag, consumer lag, write rate (all three) | write rate + (CDC lag **or** consumer lag) | live burst backed up in consumer lag; CDC lag stayed <= 1.1 s |
-| S03 `required_signals` | throttle, send latency | throttle, send latency, (write rate **or** queue depth) | live S10-B: throttle 0.99 with 3 queued, so throttle alone is not saturation |
-| S03 `lead_requires_any` | (none) | write rate or queue depth must have departed baseline | same |
-| synthetic throttle model (S03, S10-B) | ~0 until 60% load | rises from the start, pinned near 1.0 from ~57% load | live: 0.36 at 19%, 0.78 at 45%, 0.99 at 69% of capacity |
-
-Numbers before the change (old key, old synthetic model, rules v1):
-
-| data | written-for | held-out | false-positive rate |
-|---|---|---|---|
-| synthetic | 0.991 | 0.479 | 0.500 |
-| live (2026-12-03) | 0.865 | 0.363 | 1.000 |
-
-The changes lowered v1's synthetic scores (0.991 -> 0.950, held-out 0.479 -> 0.367). The new
-synthetic S10-B now reproduces the false alarm v1 raised live. Live snapshots were not re-recorded
-or edited.
-
-## 7. Live recording details
+## 1. What each fault did to the live pipeline (verified, 2026-12-03)
 
 ```
 python scripts/record_live.py            # 10 scenarios, ~3.5 h, writes snapshots-live/
+migration-lab gen-snapshots              # synthetic snapshots for comparison
+python scripts/compare_live.py           # this table
 ```
 
-Recorded 2026-12-03 on one machine: Windows 11, Docker Desktop on WSL 2, 8 logical CPUs, a slow HDD
-(see [SETUP.md](SETUP.md)), bridge capped at 0.15 CPU. One recording per scenario: no repeat runs,
-so there is no spread yet. Snapshots are committed in `snapshots-live/` (log:
-`snapshots-live/RECORDING.log`), so every live score here reproduces without Docker.
+Peak of each evidence signal up to the evaluation time. Synthetic data was written first, from how
+these incidents usually look. Live is what the Docker stack actually did when the fault was injected.
 
-## 8. Not measured yet
+| scenario | signal | synthetic peak | live peak |
+|---|---|---|---|
+| S01 write burst | `cdc_source_lag_s` | 93.67 | **18.55** |
+|  | `consumer_group_lag` | 43.20 | **121,926** |
+|  | `legacy_write_rate_per_s` | 1,820 | 1,802 |
+| S02 slow consumer | `cdc_source_lag_s` | 2.51 | 1.40 |
+|  | `consumer_group_lag` | 2,314 | 8,758 |
+|  | `consumer_process_ms_p95` | 900 | 805 |
+|  | `legacy_write_rate_per_s` | 7.34 | 504 |
+| S03 bridge saturation | `bridge_cpu_throttle_ratio` | 1.06 | 1.00 |
+|  | `bridge_send_latency_ms_p95` | 559 | 1,512 |
+|  | `legacy_write_rate_per_s` | 406 | 1,168 |
+|  | `queue_depth` | 19,495 | 37,958 |
+| S04 stale lock | `db_blocking_session_age_s` | 900 | 875 |
+|  | `db_blocking_session_idle_s` | 895 | 875 |
+|  | `db_lock_wait_ms_p95` | 5,891 | **451,377** |
+| S05-A outage, idempotent consumer | `consumer_error_rate_per_s` | 10.32 | 502 |
+|  | `dlq_depth` | 480 | **7,401** |
+| S05-B outage, non-idempotent | `consumer_error_rate_per_s` | 10.32 | 14.08 |
+|  | `dlq_depth` | 480 | 2,410 |
+| S06-A schema drift | `consumer_error_rate_per_s` | 2.25 | 3.25 |
+|  | `dlq_depth` | 746 | 709 |
+| S08 stalled consumer | `consumer_error_rate_per_s` | 0.13 | 0.00 |
+|  | `consumer_group_lag` | 3,623 | 3,682 |
+|  | `consumer_throughput_per_s` | 12.21 | 501 |
+| S10-A planned batch (benign) | `cdc_source_lag_s` | 52.18 | 11.46 |
+|  | `legacy_write_rate_per_s` | 1,464 | 1,103 |
+| S10-B busy plateau (benign) | `bridge_cpu_throttle_ratio` | 1.05 | 1.00 |
+|  | `queue_depth` | 30.13 | 215 |
 
-- **LLM agent (B2):** needs an `ANTHROPIC_API_KEY`. No LLM numbers are claimed anywhere.
-- **Repeat live runs** for spread (one recording per scenario so far).
-- **Time-to-triage** in watch mode (B12).
-- **A second labeler:** the ground truth and the rules agents share an author.
+What stands out:
+
+- **S01: the backlog moved one hop downstream.** Debezium mostly kept up (CDC lag peaked at 18.6 s,
+  briefly), while the Kafka consumer fell 121,926 events behind. The synthetic model put the lag in
+  CDC. A dashboard alerting on CDC lag would have stayed green.
+- **S05: dead-letter volume depends on what is in flight when the outage hits.** In S05-A about
+  5,000 events were dead-lettered within ~10 s of the outage starting (error rate peaked at 502/s).
+  The consumer was draining a backlog, and every in-flight event failed at once. After that it
+  added ~10/s. S05-B started with no backlog and grew steadily at ~10/s to 2,410. Idempotency
+  does not change the count; it changes whether replay is safe. One run each.
+- **S10-B: a pinned throttle with a near-empty queue.** CPU throttle 1.00 while the bridge kept up
+  (queue peak 215, then 3 at steady state). The S03 calibration below explains why.
+- **S02 and S06-A match the synthetic shape closely.** S08 (stall) matches on lag.
+- **Open question, S04:** live lock-wait p95 peaked at 451,377 ms (7.5 min), although the app's
+  lock timeout is 5 s. The likely cause is the monitor counting sessions other than the app's
+  (for example the injector's own lock holder) in `pg_stat_activity` wait times. This is not
+  verified yet; until it is, read S04's live lock-wait magnitude as unreliable. The blocker
+  age/idle signals agree with synthetic.
+
+## 2. S03 calibration: making a bridge saturate realistically (verified, 2026-11-18)
+
+At the original 1.0 CPU limit the bridge **never saturated**: ramping to 1,442 events/s, CPU
+throttle peaked at 0.05 and the modern consumer gave out first. The fix was to calibrate rather
+than assume:
+
+| bridge CPU | ramp | result |
+|---|---|---|
+| 1.0 | 50 -> 1,442 eps | no saturation; throttle 0.05; consumer lag 84,443 (wrong component failed) |
+| **0.15** | 50 -> 900 eps over 1,080 s | throttle 0.61 by t=300 s, pinned at 1.0 from 540 s, queue backs up from ~960 s, matching the spec's onset |
+
+Step tests at 0.15 CPU: fully throttled from ~480 events/s, but backing up only near ~770
+events/s, because under pressure the bridge batches more (STOMP prefetch, Kafka producer
+batching). Its CPU cost per event falls from ~0.85 ms to ~0.4 ms. **Throttle ratio is a leading
+signal, not a saturation signal.** Details: [ARCHITECTURE.md](ARCHITECTURE.md) (known gaps),
+[LESSONS.md](LESSONS.md) section 2.
+
+## 3. Fault smoke test (verified, 2026-10-30)
+
+`make fault-smoke` runs every fault once on the live stack (~45 min) and reports per phase. Every
+fault moved the signals its scenario names as evidence. The per-scenario numbers are in
+[ARCHITECTURE.md](ARCHITECTURE.md) (known gaps). Short phases, so this is a check that each fault
+works, not a recording.
+
+## 4. The incident dataset (verified)
+
+```
+python scripts/package_data.py 1         # -> dist/incident-dataset-v1.zip + MANIFEST.json
+```
+
+Release [`data-v1`](https://github.com/ajownme/mq-to-kafka-migration-lab/releases/tag/data-v1): 11
+synthetic + 10 live snapshots, scenarios and ground truth, with SHA-256 per file
+([DATA-CONTRACT.md](DATA-CONTRACT.md)). The synthetic snapshots are deterministic: rebuilding from
+this repo reproduces all 23 files of `data-v1` byte for byte (checked 2026-12-04 by comparing
+manifests).
+
+**Ground-truth changes after the live run** (2026-12-04, included in `data-v1`):
+- S01's evidence accepts either CDC lag or consumer lag (section 1).
+- S03 needs rising load or queue growth besides CPU throttle (section 2).
+
+The reasons and the agent scores from before are logged in the
+[AI repo's change log](https://github.com/ajownme/ai-incident-triage-agents/blob/main/docs/RESULTS.md#6-answer-key-change-log).
+
+## 5. How agents did on these incidents (summary)
+
+Scored in [ai-incident-triage-agents](https://github.com/ajownme/ai-incident-triage-agents), where
+the full tables and commands are. In one line: a rules agent written from the synthetic data scored
+**0.815** on the live versions of its own scenarios. It missed the live S01 entirely and raised false
+alarms on both benign controls. A version rewritten from the live findings scored **0.995** on the
+same scenarios but still raised false alarms on both controls. These incidents are hard to triage
+because live behaviour differs from the textbook shape.
+
+## 6. Not measured yet
+
+- **Delivery guarantees.** No lost, duplicated or reordered events across crashes and restarts. The
+  design relies on acks, redelivery and idempotent upserts, but no test proves it yet
+  ([BACKLOG.md](BACKLOG.md)).
+- **Repeat live runs.** One recording per scenario, so there is no spread.
+- **The reverse lane** (modern -> legacy) and its scenarios S07/S09.

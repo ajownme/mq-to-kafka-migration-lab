@@ -1,5 +1,5 @@
 # Brought up on Docker Desktop 29.9.2 / WSL 2 (B1). Image tags pinned to the versions that ran.
-name: mq-to-kafka-triage-lab
+name: mq-to-kafka-migration-lab
 
 x-app-env: &app-env
   KAFKA_BOOTSTRAP: kafka:29092
@@ -92,7 +92,7 @@ services:
   legacy-app:
     build: .
     profiles: ["apps"]
-    command: python -m triage_lab.services.legacy_app
+    command: python -m migration_lab.services.legacy_app
     depends_on: *app-deps
     restart: on-failure
     volumes: ["./telemetry:/telemetry"]
@@ -101,7 +101,7 @@ services:
   batch-job:   # stand-in for the Quartz batch job
     build: .
     profiles: ["apps"]
-    command: python -m triage_lab.services.batch_job
+    command: python -m migration_lab.services.batch_job
     depends_on: *app-deps
     restart: on-failure
     volumes: ["./telemetry:/telemetry"]     # reads control.json (injector `burst`)
@@ -110,7 +110,7 @@ services:
   bridge:      # mq-kafka-bridge, fixed capacity on purpose: no autoscaling, hard CPU/memory limits
     build: .
     profiles: ["apps"]
-    command: python -m triage_lab.services.bridge
+    command: python -m migration_lab.services.bridge
     depends_on: *app-deps
     restart: on-failure
     # 0.15 CPU calibrated 2026-11-18 (S03): throttle pins at 1.0 from ~480 eps, backlog from ~770 eps.
@@ -123,7 +123,7 @@ services:
   modern-service:
     build: .
     profiles: ["apps"]
-    command: python -m triage_lab.services.modern_service
+    command: python -m migration_lab.services.modern_service
     depends_on: *app-deps
     restart: on-failure
     volumes: ["./telemetry:/telemetry"]
@@ -133,7 +133,7 @@ services:
   monitor:     # read-only collector: legacy DB stats + Debezium lag -> telemetry (not an agent)
     build: .
     profiles: ["apps"]
-    command: python -m triage_lab.services.monitor
+    command: python -m migration_lab.services.monitor
     depends_on: *app-deps
     restart: on-failure
     volumes: ["./telemetry:/telemetry"]

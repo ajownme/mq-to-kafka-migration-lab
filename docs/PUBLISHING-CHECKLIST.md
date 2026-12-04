@@ -19,4 +19,4 @@ This is a practical checklist, not legal advice. When in doubt, ask a lawyer or 
 - [x] `README.md` status table matches reality.
 - [x] Pick a license (MIT or Apache-2.0 are common) and add `LICENSE`.
 - [x] CI is green on GitHub.
-- [ ] Fresh-clone test: `git clone`, `make install`, `make test`, `make eval` work in under 5 minutes.
+- [ ] Fresh-clone test: `git clone`, `make install`, `make test`, `make snapshots` work in under 5 minutes.

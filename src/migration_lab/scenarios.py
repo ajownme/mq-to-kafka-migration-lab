@@ -29,3 +29,8 @@ def snapshot_name(scn: dict) -> str:
     if "{variant}" in name:
         name = name.replace("{variant}", scn["id"].split("-")[-1])
     return name
+
+
+def flat_signals(required: list) -> set[str]:
+    """All signal names in `required_signals`; an entry may be a list of alternatives."""
+    return {s for r in required for s in (r if isinstance(r, list) else [r])}
