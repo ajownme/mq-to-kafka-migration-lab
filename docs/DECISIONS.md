@@ -8,7 +8,12 @@
    the bridge limit was measured down to 0.15 CPU. The synthetic models were later corrected to
    match the live recordings.
 4. **`event_id` + `origin` on every event from day one.** This enables echo-loop prevention,
-   idempotent upserts and (planned) reconciliation and write-conflict detection.
+   idempotent upserts, per-event reconciliation (`scripts/delivery_test.py`) and (planned)
+   write-conflict detection.
+10. **At-least-once transport, idempotence at the sink.** The bridge acks only after Kafka confirms
+    the write, and the consumer auto-commits, so both resend after a crash. Instead of transactions
+    end to end, the modern DB drops any version it has already passed. Measured: 0 double applies
+    with the guard, 110 without, over the same 20 crashes.
 5. **Dead letters carry their failure class.** Whether a replay is safe depends on why an event
    failed (transient vs schema) and on whether the consumer is idempotent, not on how many there are.
 6. **Read-only monitoring.** The monitor reads statistics views and JMX; it holds no write path to

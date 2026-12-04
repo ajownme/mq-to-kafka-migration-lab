@@ -78,3 +78,18 @@ Lesson: validate the telemetry pipeline with no faults first, then one fault at 
 - **Missing topics:** the modern service crashed on every fresh stack by reading the dead-letter
   topic's offsets before the first failure had created it.
 
+
+## 5. Most duplicates came from the consumer, not the bridge
+
+Detail: [RESULTS.md section 6](RESULTS.md#6-delivery-guarantees-under-crashes-verified-2026-12-04).
+
+- **The expected culprit was the bridge.** It is the piece with an explicit ack, and a kill between
+  the Kafka write and the ActiveMQ ack must resend. It did, but only 3-6 events across 10 kills.
+- **The consumer re-read far more.** Auto-commit only commits every 5 s, so each kill replayed what
+  had been processed since the last commit: 107 of the 110 double applies with the guard off.
+- **So the defence belongs at the sink.** Tuning the bridge would not have fixed most of the
+  duplicates. A version check in the upsert absorbs both sources, and the test proves it end to end
+  instead of assuming it.
+- **A clean result still has gaps.** The test killed only the processes in between, never a broker.
+  Reading the code for what was *not* killed found two risks: non-persistent STOMP sends, and an
+  offset stored before the DB write. Both are listed as untested rather than left out.

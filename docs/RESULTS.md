@@ -117,10 +117,63 @@ alarms on both benign controls. A version rewritten from the live findings score
 same scenarios but still raised false alarms on both controls. These incidents are hard to triage
 because live behaviour differs from the textbook shape.
 
-## 6. Not measured yet
+## 6. Delivery guarantees under crashes (verified, 2026-12-04)
 
-- **Delivery guarantees.** No lost, duplicated or reordered events across crashes and restarts. The
-  design relies on acks, redelivery and idempotent upserts, but no test proves it yet
-  ([BACKLOG.md](BACKLOG.md)).
+```
+python scripts/delivery_test.py         # live stack up; ~7 min; JSON -> evidence/delivery/
+```
+
+A test producer sent 200 events/s for 300 s to ActiveMQ, spread over 300 keys with a version
+counter per key. Meanwhile the bridge and the modern service were each killed 10 times
+(`docker kill`, SIGKILL, no graceful shutdown), alternating every ~14 s and down 2-8 s each. All 20
+crashes fell inside the load. The script then waits for the modern DB to drain and reconciles
+every event across three places: what was sent, what is in Kafka (scanned from offset 0), and the
+modern DB's final `version` and `apply_count` per key ([delivery.py](../src/migration_lab/delivery.py)).
+Same seed and crash schedule in both runs; only the consumer's upsert differs.
+
+| | Version-guarded upsert (default) | Naive upsert (`MODERN_IDEMPOTENT=false`) |
+|---|---|---|
+| Events sent | 59,999 | 59,999 |
+| Lost (never reached Kafka) | **0** | 0 |
+| Duplicate copies in Kafka (bridge redelivery) | 6 | 3 |
+| Arrived out of order per key | **0** | 0 |
+| Keys with a wrong final version | **0** | 0 |
+| Applies in the DB | **59,999 (one per event)** | 60,109 |
+| Events applied twice | **0** | **110** (3 from bridge duplicates, 107 from the consumer re-reading after a crash) |
+| Dead-lettered | 0 | 0 |
+| Drain time after load | 81 s | 50 s |
+
+Evidence: [`evidence/delivery/`](../evidence/delivery/).
+
+What it shows:
+- **The bridge is at-least-once, as designed.** It acks the ActiveMQ message only after Kafka
+  confirms the write, so a kill loses nothing but resends whatever Kafka had already taken (3-6
+  copies per 10 kills).
+- **The modern service also re-reads after a crash**, and more than the bridge resends: with
+  auto-commit, everything since the last offset commit (up to 5 s) is read again. That is where
+  107 of the 110 double applies came from.
+- **The version guard turns at-least-once into effectively-once.** `WHERE records.version <
+  EXCLUDED.version` drops every resent or re-read copy. With it, 59,999 events became exactly
+  59,999 applies.
+
+What this does **not** prove (not tested):
+- **Broker crashes.** Only the bridge and the consumer were killed, not ActiveMQ, Kafka or Postgres.
+  The legacy app and the test producer send STOMP messages without `persistent:true`, so ActiveMQ
+  holds them in memory. By that reading of the code, an ActiveMQ restart would lose queued events.
+  Not run.
+- **The consumer's commit window.** Auto-commit stores an offset when `poll()` returns the message,
+  before the DB write. A kill that lands after a background commit but before the write would lose
+  that event. That window is milliseconds wide, and no loss was seen in 20 kills, but it exists. The
+  fix is to store the offset after processing (`enable.auto.offset.store=false` + `store_offsets`).
+  Backlog.
+- **Ordering beyond one partition.** Each topic has one partition, so per-key order follows from
+  partition order. With more partitions it holds only because the bridge keys by `entity_id`.
+- **The producer's own retries.** The bridge's Kafka producer does not set `enable.idempotence`, so a
+  Kafka broker error could make it retry and duplicate or reorder. Kafka never failed in this test.
+- **Spread.** One run per mode.
+
+## 7. Not measured yet
+
+- **Broker crashes** (ActiveMQ, Kafka, Postgres) during the delivery test (section 6).
 - **Repeat live runs.** One recording per scenario, so there is no spread.
 - **The reverse lane** (modern -> legacy) and its scenarios S07/S09.

@@ -34,5 +34,8 @@ fault-smoke:     # live stack must be up with CDC registered; ~45 min
 	bash scripts/fault_smoke.sh results/fault-smoke.phases
 	python scripts/phase_report.py results/fault-smoke.phases
 
+delivery-test:    # live stack up; 20 crashes under load, ~7 min
+	python scripts/delivery_test.py
+
 record-live:      # live stack up with CDC registered; ~3.5 h for all scenarios
 	python scripts/record_live.py

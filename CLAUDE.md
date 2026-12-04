@@ -27,6 +27,7 @@ migration-lab gen-snapshots | record telemetry/*.jsonl --scenario ID --out FILE
 python -m migration_lab.injector burst|slow-consumer|ramp|stale-lock|outage|schema-drift|stall|clear
 python scripts/record_live.py [S01 S05-A ...]      # live snapshots, ~3.5 h for all
 python scripts/compare_live.py                     # live vs synthetic table
+python scripts/delivery_test.py                    # P1: crashes under load + reconciliation, ~7 min
 python scripts/package_data.py 1                   # dataset release -> dist/
 ```
 Python 3.11+. `pytest -q` must stay green. CI: `.github/workflows/ci.yml`. On Windows without
@@ -40,5 +41,5 @@ make, see `docs/SETUP.md`.
 - New signal or fact: add it to the taxonomy first (`test_scenarios.py` enforces this).
 
 ## Current focus
-`docs/BACKLOG.md`: P1 delivery-guarantees test, then B3 reverse lane + reconciliation, P2 schema
-contract, P3 observability.
+`docs/BACKLOG.md`: B3 reverse lane + reconciliation, P1b broker-crash test, P2 schema contract,
+P3 observability.

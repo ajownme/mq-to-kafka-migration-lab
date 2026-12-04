@@ -39,16 +39,16 @@ flowchart LR
 |---|---|
 | MQ -> Kafka bridging | STOMP consumer -> Kafka producer with acks, redelivery on failure, an echo guard on `origin`, and fail-fast exit instead of a silent zombie ([bridge.py](src/migration_lab/services/bridge.py)) |
 | Change-data-capture | Debezium 2.7 on Postgres logical replication into Kafka; lag via JMX/Jolokia |
-| Consumer design | idempotent upserts keyed by `event_id`, a dead-letter topic with failure class and event age, schema-version validation |
+| Consumer design | version-guarded upserts that absorb redelivered and re-read events, a dead-letter topic with failure class and event age, schema-version validation |
 | Capacity and backpressure | a CPU-capped bridge calibrated until it saturates realistically ([RESULTS.md](docs/RESULTS.md#2-s03-calibration-making-a-bridge-saturate-realistically-verified-2026-11-18)) |
 | Fault injection | write bursts, slow and stalled consumers, load ramps, stale DB locks, downstream outages, schema drift, all switched at runtime |
 | Observability | read-only collection from `pg_stat_activity`, `pg_stat_user_tables`, JMX, and service telemetry |
 | Operations | pinned images, health checks, restart policies, a fault smoke test, CI |
 | Data engineering | live incidents recorded into a versioned, checksummed dataset with a written contract ([DATA-CONTRACT.md](docs/DATA-CONTRACT.md)) |
 
-## Three things the live pipeline showed
+## Four things the live pipeline showed
 
-From 10 incidents recorded on the running stack (all numbers in [RESULTS.md](docs/RESULTS.md)):
+From 10 incidents recorded on the running stack and a crash test (all numbers in [RESULTS.md](docs/RESULTS.md)):
 
 1. **The CDC lag dashboard would have stayed green during a real backlog.** In a batch write burst,
    Debezium's own lag peaked at 18.6 s, but the Kafka consumer fell **121,926 events** behind. The
@@ -59,6 +59,10 @@ From 10 incidents recorded on the running stack (all numbers in [RESULTS.md](doc
 3. **Dead-letter volume depends on what is in flight.** A 240 s outage that hit while a backlog was
    draining dead-lettered about 5,000 events in 10 seconds (7,401 total). The same outage without a
    backlog: 2,410. Replay limits designed for the quiet case would have blocked the real one.
+4. **Crashes duplicate events; a version guard is what makes that harmless.** Across 20 kills of
+   the bridge and the consumer under load, nothing was lost and nothing was applied twice. With
+   the guard switched off, the same crashes applied 110 events twice, mostly from the consumer
+   re-reading after a restart rather than from the bridge.
 
 Also found and fixed while building it: a config file read on every message that capped
 throughput at 330 msg/s, a bridge that showed "Up" while forwarding nothing, a latency metric that
@@ -75,7 +79,7 @@ measured the gap between messages, and a lag metric that froze when the consumer
 | see the incidents, with their correct and unsafe responses | [docs/SCENARIOS.md](docs/SCENARIOS.md) |
 | run it | [docs/SETUP.md](docs/SETUP.md) |
 | use the incident dataset | [docs/DATA-CONTRACT.md](docs/DATA-CONTRACT.md), release [`data-v1`](https://github.com/ajownme/mq-to-kafka-migration-lab/releases/tag/data-v1) |
-| see what's next: delivery-guarantees test, reverse lane, schema contract | [docs/BACKLOG.md](docs/BACKLOG.md) |
+| see what's next: reverse lane, broker-crash test, schema contract | [docs/BACKLOG.md](docs/BACKLOG.md) |
 
 ## Quickstart
 
@@ -98,7 +102,7 @@ Windows notes and troubleshooting are in [docs/SETUP.md](docs/SETUP.md).
 |---|---|
 | Live stack, monitor, fault injector | **Runs** on Docker Desktop / WSL 2; every fault exercised |
 | Live recordings | **10 scenarios** recorded (2026-12-03), one run each; released as `data-v1` |
-| Delivery guarantees (no loss, no duplicates, ordering) | **Designed, not yet proven by a test**: next item (P1) |
+| Delivery guarantees | **Tested** across 20 SIGKILLs of the bridge and consumer under load: 59,999 events, 0 lost, 0 applied twice, order kept per key ([RESULTS.md](docs/RESULTS.md#6-delivery-guarantees-under-crashes-verified-2026-12-04)). Broker crashes not yet tested |
 | Modern -> legacy lane, reconciliation, S07/S09 | **Planned** (B3) |
 | Schema registry / contract checks | **Planned** (P2) |
 

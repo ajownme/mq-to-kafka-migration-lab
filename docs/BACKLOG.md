@@ -13,13 +13,19 @@ moved to [ai-incident-triage-agents](https://github.com/ajownme/ai-incident-tria
       Ground truth corrected after the live run (S01, S03), logged in the AI repo's change log.
 - [x] **Data contract + release `data-v1`** (`docs/DATA-CONTRACT.md`, `scripts/package_data.py`).
 - [x] **B10. CI** green on GitHub.
+- [x] **P1. Delivery-guarantees test** (2026-12-04, `scripts/delivery_test.py`): 20 SIGKILLs of the
+      bridge and the modern service under 200 events/s. 59,999 events, 0 lost, 0 out of order,
+      0 applied twice. With the guard off, 110 were applied twice.
 
 ## Next
-- [ ] **P1. Delivery-guarantees test.** Under load, kill and restart the bridge and the modern
-      service repeatedly (e.g. 20 times), then count end to end: events published vs applied,
-      duplicates, and per-key ordering. Target: a measured "0 lost, 0 double-applied, order kept
-      per key across N crashes", or an honest report of what breaks. Needs a per-event audit (the
-      `event_id` already on every event) and a reconciliation script.
+- [ ] **P1b. Broker crashes and the remaining gaps** found by P1 (docs/RESULTS.md section 6):
+      - Kill ActiveMQ, Kafka and modern Postgres during the delivery test. Expected to lose queued
+        events at ActiveMQ, because STOMP sends are non-persistent; send with `persistent:true`
+        and re-measure.
+      - Store consumer offsets after the DB write (`enable.auto.offset.store=false`) to close the
+        commit window.
+      - `enable.idempotence` on the bridge's Kafka producer.
+      - 3 runs per mode for spread.
 - [ ] **B3. Reverse lane (modern -> legacy)** through the bridge, plus S07 (reverse-lane failure)
       and S09 (write conflict from near-simultaneous updates on both sides). Add a reconciliation
       check that both databases agree. This is the core of running two systems side by side.
