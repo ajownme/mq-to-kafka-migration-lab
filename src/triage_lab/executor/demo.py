@@ -57,7 +57,10 @@ def run(scenarios: str, snapshots: str, out_dir: str | None = None) -> list[tupl
         ex = Executor(policy_for(snap), promoter, audit, kill)          # dry run: no replay_fn
         e = ex.handle(diag, context(snap))
         failed = [g["name"] for g in e["guards"] if not g["passed"]]
-        steps.append((label, e["decision"] + (f" ({', '.join(failed)})" if failed else "")))
+        extra = (f" ({', '.join(failed)})" if failed else
+                 f" ({len(e['chunks'])} chunk(s): {'+'.join(map(str, e['chunks']))})"
+                 if e.get("chunks") else "")
+        steps.append((label, e["decision"] + extra))
 
     a = snaps["S05-A"]
     handle("1. S05-A, replay_dlq not yet promoted", agent.diagnose(a), a)

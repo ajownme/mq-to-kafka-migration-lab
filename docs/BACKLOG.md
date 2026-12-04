@@ -28,8 +28,8 @@
   - [ ] **Throttle semantics.** A pinned throttle is not saturation (S10-B live: 0.99 throttle,
         3 queued). Decide whether S03/S10-B ground truth should require queue growth or a
         throughput ceiling rather than throttle alone.
-  - [ ] **Chunked DLQ replay.** Live S05-A left 7,401 dead letters, over the 5,000 guard cap. Add
-        chunked replay to the executor instead of raising the cap.
+  - [x] **Chunked DLQ replay.** Live S05-A left 7,401 dead letters, over the 5,000 guard cap. The
+        executor now replays in chunks of <= 5,000 (budget 4), kill switch re-checked per chunk.
   - [ ] **Repeat runs.** One recording per scenario; record each 3x for spread.
       Earlier live-vs-synthetic notes from B1 (see `docs/ARCHITECTURE.md`, known gaps):
   - [x] **S03 calibrated live (2026-11-18).** Bridge limit 1.0 -> 0.15 CPU and live ramp 50 -> 900

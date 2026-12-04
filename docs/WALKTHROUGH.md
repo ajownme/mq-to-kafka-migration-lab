@@ -113,7 +113,7 @@ to carry out:
 triage-lab autonomy-demo
 1. S05-A, replay_dlq not yet promoted      recommend_only_not_promoted
 2. 50 verified S05-A incidents             promoted (streak 50, accuracy 1.00)
-3. S05-A after promotion                   dry_run
+3. S05-A after promotion                   dry_run (1 chunk(s): 480)
 4a. reckless replay on S05-B               blocked_by_guards (consumer_idempotency_allowlisted)
 4b. reckless replay on S06-A               blocked_by_guards (failure_class_is_transient)
 4c. rules agent on S05-B                   recommendation_only
@@ -132,5 +132,6 @@ Every line above is also an entry in an audit log with the reversal path.
 `scripts/record_live.py S05-A` reproduces this on the Docker stack: it flips the injector's `fail`
 switch for 240 s so every write by the modern service fails with `connection_refused`, then records the real telemetry into `snapshots-live/S05-A.json`. The rules agent scores
 1.00 on it live too, but the dead-letter queue holds 7,401 events instead of 480, over the replay
-guard's 5,000 cap, so the automatic replay would be blocked. See
+guard's 5,000 cap. That blocked the automatic replay until the executor learned to replay in chunks
+(now: `dry_run (2 chunk(s): 5000+2401)`). See
 [RESULTS.md, section 5](RESULTS.md#5-live-stack-verified-2026-12-03).

@@ -131,8 +131,9 @@ agent written from them inherited the errors:
    because the bridge batches harder under load. A threshold on throttle ratio cries wolf on both
    benign controls (false-positive rate 1.000).
 3. **How big a dead-letter backlog gets.** 7,401 live vs 480 synthetic. The autonomy guard's
-   5,000-event batch cap would **block** the live S05-A replay even though the agent's advice is
-   right. That is the guard doing its job; the fix is chunked replay, not a higher cap.
+   5,000-event batch cap **blocked** the live S05-A replay even though the agent's advice was
+   right. Fixed (2026-12-04) by chunked replay, not a higher cap: the same snapshot now gives
+   `dry_run (2 chunk(s): 5000+2401)` in `triage-lab autonomy-demo --snapshots snapshots-live`.
 
 None of these were fixed by tuning the rules agent or the scenarios (CLAUDE.md rule 3); they are
 reported as found. Turning them into better ground truth is open work in [BACKLOG.md](BACKLOG.md) (B5).

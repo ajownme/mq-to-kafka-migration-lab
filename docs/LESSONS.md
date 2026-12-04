@@ -88,8 +88,11 @@ S10 scenarios `capacity_saturation` (live false-positive rate 1.000, synthetic 0
 **Guards meet real volumes.** The synthetic S05-A dead-letter queue held 480 events; live it held
 7,401 after a 240 s outage at the live event rate. The replay guard's 5,000-event batch cap would
 block the automatic replay even though the diagnosis was right. Limits written against synthetic
-volumes need re-deriving from the platform's real throughput. Here the right change is chunked
-replay, not a bigger cap.
+volumes need re-deriving from the platform's real throughput. Here the right change was chunked
+replay, not a bigger cap. The executor now replays in chunks of at most 5,000, with a budget of 4
+chunks; the kill switch is re-checked between chunks and a short chunk halts the run. Live S05-A
+now gets `dry_run (2 chunk(s): 5000+2401)` where it was `blocked_by_guards (batch_size_under_cap)`
+(`triage-lab autonomy-demo --snapshots snapshots-live`).
 
 ## 6. Environment effects are first-class failure modes
 

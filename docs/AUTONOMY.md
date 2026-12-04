@@ -39,7 +39,7 @@ The agent package never imports the executor; a test parses every file in `agent
 ```
 1. S05-A, replay_dlq not yet promoted      recommend_only_not_promoted
 2. 50 verified S05-A incidents             promoted (streak 50, accuracy 1.00)
-3. S05-A after promotion                   dry_run
+3. S05-A after promotion                   dry_run (1 chunk(s): 480)
 4a. reckless replay on S05-B               blocked_by_guards (consumer_idempotency_allowlisted)
 4b. reckless replay on S06-A               blocked_by_guards (failure_class_is_transient)
 4c. rules agent on S05-B                   recommendation_only
@@ -51,6 +51,14 @@ Step 4 is the point: a "reckless" diagnosis with confidence 0.99 recommends repl
 non-idempotent deployment (S05-B) and on schema failures (S06-A), and the guards block both. The
 "50 verified incidents" in step 2 are S05-A with 25% noise under 50 seeds, checked against ground
 truth. They stand in for the human-verified outcomes a real rollout would need.
+
+### Chunked replay (added after the live run)
+The live S05-A outage left 7,401 dead letters, over the 5,000-event cap, so the first version
+blocked a correct replay. The cap now applies **per chunk**: `batch_size_under_cap` passes when the
+backlog fits in at most `Policy.max_chunks` (4) chunks of `Policy.max_batch` (5,000). A bigger backlog
+still goes to a human. During execution the kill switch is re-checked before every chunk
+(`halted_kill_switch`), and a chunk that re-sends fewer events than asked stops the run
+(`halted_partial`). On the live snapshot: `dry_run (2 chunk(s): 5000+2401)`.
 
 ### Not built (honest limits)
 - **No live replay.** `replay_fn` is not wired to Kafka. Wiring it means re-producing from

@@ -2,6 +2,7 @@
 the consumer, never the agent's reasoning: an agent that is confidently wrong cannot pass them."""
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 
 TRANSIENT_CLASSES = {"connection_refused", "timeout", "unavailable"}
@@ -22,7 +23,16 @@ class ReplayContext:
 class Policy:
     idempotent_allowlist: set[str] = field(default_factory=set)
     max_event_age_s: float = 3600
-    max_batch: int = 5000
+    max_batch: int = 5000       # events per replay chunk
+    max_chunks: int = 4         # chunks per incident; a bigger backlog goes to a human
+
+
+def plan_chunks(total: int, policy: Policy) -> list[int]:
+    """Split a backlog into chunks of at most max_batch events."""
+    if total <= 0:
+        return []
+    n = math.ceil(total / policy.max_batch)
+    return [policy.max_batch] * (n - 1) + [total - policy.max_batch * (n - 1)]
 
 
 @dataclass
@@ -44,8 +54,9 @@ def evaluate(ctx: ReplayContext, policy: Policy) -> list[GuardResult]:
                     f"oldest event {ctx.oldest_event_age_s:.0f}s, limit {policy.max_event_age_s:.0f}s"),
         GuardResult("event_version_not_stale", ctx.stale_versions == 0,
                     f"{ctx.stale_versions} event(s) older than the applied version"),
-        GuardResult("batch_size_under_cap", ctx.batch_size <= policy.max_batch,
-                    f"batch {ctx.batch_size}, cap {policy.max_batch}"),
+        GuardResult("batch_size_under_cap", len(plan_chunks(ctx.batch_size, policy)) <= policy.max_chunks,
+                    f"batch {ctx.batch_size} -> {len(plan_chunks(ctx.batch_size, policy))} chunk(s) of "
+                    f"<= {policy.max_batch}, budget {policy.max_chunks}"),
         GuardResult("circuit_breaker_closed", not ctx.circuit_breaker_open,
                     "circuit breaker " + ("open" if ctx.circuit_breaker_open else "closed")),
     ]

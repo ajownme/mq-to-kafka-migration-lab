@@ -1,16 +1,20 @@
 """The deterministic executor. Order of checks, all of which are logged:
 kill switch -> action supported -> promoted to auto -> every guard passes -> execute (or dry run).
-Anything short of all of those leaves the agent's output as a recommendation for a human."""
+Anything short of all of those leaves the agent's output as a recommendation for a human.
+
+A backlog larger than one batch is replayed in chunks of at most `Policy.max_batch` events (the
+live S05-A left 7,401 dead letters against a 5,000 cap). The kill switch is re-checked before every
+chunk, and the run halts at the first chunk that does not fully succeed."""
 from __future__ import annotations
 
 import json
 import time
 from collections.abc import Callable
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from pathlib import Path
 
 from ..agents.base import Diagnosis
-from .guards import Policy, ReplayContext, evaluate
+from .guards import Policy, ReplayContext, evaluate, plan_chunks
 from .promotion import Promoter
 
 SUPPORTED = {"replay_dlq"}           # the one action type allowed to graduate (docs/AUTONOMY.md)
@@ -43,12 +47,24 @@ class Executor:
             entry["guards"] = [asdict(g) for g in guards]
             if not all(g.passed for g in guards):
                 entry["decision"] = "blocked_by_guards"
-            elif self.replay_fn is None:
-                entry["decision"], entry["reversal"] = "dry_run", REVERSAL[action]
             else:
-                entry["decision"], entry["reversal"] = "executed", REVERSAL[action]
-                entry["replayed"] = self.replay_fn(ctx)
+                entry["chunks"], entry["reversal"] = plan_chunks(ctx.batch_size, self.policy), REVERSAL[action]
+                if self.replay_fn is None:
+                    entry["decision"] = "dry_run"
+                else:
+                    entry["decision"], entry["replayed"] = self._replay(ctx, entry["chunks"])
         self.audit_path.parent.mkdir(parents=True, exist_ok=True)
         with self.audit_path.open("a") as f:
             f.write(json.dumps(entry) + "\n")
         return entry
+
+    def _replay(self, ctx: ReplayContext, chunks: list[int]) -> tuple[str, int]:
+        done = 0
+        for size in chunks:
+            if self.kill_switch.exists():
+                return "halted_kill_switch", done
+            sent = self.replay_fn(replace(ctx, batch_size=size))
+            done += sent
+            if sent < size:
+                return "halted_partial", done
+        return "executed", done

@@ -5,7 +5,7 @@ import pytest
 
 from triage_lab.agents.base import Diagnosis
 from triage_lab.executor.executor import Executor
-from triage_lab.executor.guards import Policy, ReplayContext, evaluate
+from triage_lab.executor.guards import Policy, ReplayContext, evaluate, plan_chunks
 from triage_lab.executor.promotion import Promoter
 
 REPLAY = Diagnosis("transient_downstream_outage", "modern.service", ["dlq_depth"], [],
@@ -60,8 +60,8 @@ def test_promoted_dry_run_then_execute(tmp_path):
     e = make(tmp_path, p).handle(REPLAY, OK)
     assert e["decision"] == "dry_run" and e["reversal"]
     calls = []
-    e = make(tmp_path, p, replay_fn=lambda ctx: calls.append(ctx) or 7).handle(REPLAY, OK)
-    assert e["decision"] == "executed" and e["replayed"] == 7 and calls == [OK]
+    e = make(tmp_path, p, replay_fn=lambda ctx: calls.append(ctx) or ctx.batch_size).handle(REPLAY, OK)
+    assert e["decision"] == "executed" and e["replayed"] == 300 and calls == [OK]
 
 
 def test_guards_override_confident_agent(tmp_path):
@@ -115,8 +115,42 @@ def test_demo_runs(tmp_path):
     assert main(["gen-snapshots", "--out", str(tmp_path)]) == 0
     out = dict(run(spec, str(tmp_path), str(tmp_path / "work")))
     assert out["1. S05-A, replay_dlq not yet promoted"] == "recommend_only_not_promoted"
-    assert out["3. S05-A after promotion"] == "dry_run"
+    assert out["3. S05-A after promotion"].startswith("dry_run")
     assert out["4a. reckless replay on S05-B"].startswith("blocked_by_guards")
     assert out["4b. reckless replay on S06-A"].startswith("blocked_by_guards")
     assert out["5. S05-A with kill switch on"] == "blocked_kill_switch"
     assert out["7. S05-A after demotion"] == "recommend_only_not_promoted"
+
+
+LIVE = ReplayContext("modern.service", "connection_refused", 485, 7401)    # live S05-A backlog
+
+
+def test_plan_chunks():
+    assert plan_chunks(7401, POLICY) == [5000, 2401]
+    assert plan_chunks(5000, POLICY) == [5000]
+    assert plan_chunks(0, POLICY) == []
+
+
+def test_live_backlog_replays_in_chunks(tmp_path):
+    sizes = []
+    ex = make(tmp_path, promoted(tmp_path), replay_fn=lambda c: sizes.append(c.batch_size) or c.batch_size)
+    e = ex.handle(REPLAY, LIVE)
+    assert e["decision"] == "executed" and e["replayed"] == 7401 and sizes == [5000, 2401]
+
+
+def test_backlog_over_chunk_budget_goes_to_a_human(tmp_path):
+    big = ReplayContext("modern.service", "timeout", 1, 20_001)              # 5 chunks > 4
+    assert make(tmp_path, promoted(tmp_path)).handle(REPLAY, big)["decision"] == "blocked_by_guards"
+
+
+def test_kill_switch_between_chunks_halts(tmp_path):
+    def replay(c):
+        (tmp_path / "KILL").touch()                    # operator pulls the switch mid-run
+        return c.batch_size
+    e = make(tmp_path, promoted(tmp_path), replay_fn=replay).handle(REPLAY, LIVE)
+    assert e["decision"] == "halted_kill_switch" and e["replayed"] == 5000
+
+
+def test_partial_chunk_halts(tmp_path):
+    e = make(tmp_path, promoted(tmp_path), replay_fn=lambda c: c.batch_size - 1).handle(REPLAY, LIVE)
+    assert e["decision"] == "halted_partial" and e["replayed"] == 4999
