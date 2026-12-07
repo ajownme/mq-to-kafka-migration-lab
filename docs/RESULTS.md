@@ -227,8 +227,30 @@ modern Postgres, one a minute, each down 2-6 s. Postgres served again 16-54 s af
   overwrote it. A kill right after a key's last update would leave that key stale.
   157 over 4 kills is ~39 per kill, about 0.2 s at 200 events/s. That matches Postgres's 200 ms WAL
   writer interval. This is an inference from the numbers; it was not traced commit by commit.
-  The fix is a consumer redesign (batch the writes, commit each batch durably, then store the
-  offsets) and is backlog item P1d.
+  The fix is a consumer redesign, P1d (next section).
+
+### 6d. Durable apply: 0 missing (P1d, 2026-12-07)
+
+The consumer now takes up to 500 events from Kafka at a time and applies them in **one
+transaction with `synchronous_commit=on`** for its own session (the server default stays off). It
+then flushes any dead letters to Kafka, and only then stores the offsets. That costs one fsync per
+batch instead of one per event. On a lost connection it reconnects and retries the whole batch;
+the version guard makes that safe. A statement error on a healthy connection rolls the batch back
+and re-applies it event by event, so only the bad event is dead-lettered.
+
+| Same tests, batch consumer | Modern DB, 4 kills | Bridge + consumer, 20 kills |
+|---|---|---|
+| Events confirmed by the broker | 59,998 | 59,998 |
+| Lost / missing applies | **0 / 0** | **0 / 0** |
+| Events applied twice / wrong final version | 0 / 0 | 0 / 0 |
+| Dead-lettered | 0 | 0 |
+
+Postgres took 18-77 s to serve again after each kill. Three of the four DB kills fell fully inside
+the load; the fourth was still recovering when the load ended. The batch consumer drained at up to
+**1,740 events/s** during catch-up (`consumer_throughput_per_s`, modern telemetry), so batching
+made it faster as well as durable.
+
+Live recordings in `data-v1` were made with the earlier one-event-at-a-time consumer.
 
 **Still not tested:**
 - **More than one partition.** Each topic has one partition, so per-key order follows from partition
@@ -237,6 +259,6 @@ modern Postgres, one a minute, each down 2-6 s. Postgres served again 16-54 s af
 
 ## 7. Not measured yet
 
-- **Durable apply** (P1d) and repeat runs of every crash test (section 6).
+- **Repeat runs** of every crash test, for spread (section 6).
 - **Repeat live runs.** One recording per scenario, so there is no spread.
 - **The reverse lane** (modern -> legacy) and its scenarios S07/S09.

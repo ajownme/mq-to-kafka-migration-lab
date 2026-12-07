@@ -1,0 +1,75 @@
+{
+  "run": "20261207T205048",
+  "idempotent_consumer": true,
+  "params": {
+    "crashes": 4,
+    "duration": 300,
+    "rate": 200,
+    "keys": 300,
+    "targets": "modern-db",
+    "backlog": 0,
+    "persistent": true,
+    "seed": 7,
+    "drain_timeout": 180,
+    "out": null
+  },
+  "publish_s": 339,
+  "crashes_inside_load": 3,
+  "producer": {
+    "unconfirmed": 0,
+    "resent": 0,
+    "reconnects": 0
+  },
+  "crashes": [
+    {
+      "t_s": 60.0,
+      "service": "modern-db",
+      "down_s": 3.9,
+      "backlog_s": 0,
+      "ready_after_start_s": 18.6,
+      "back_s": 82.6
+    },
+    {
+      "t_s": 120.0,
+      "service": "modern-db",
+      "down_s": 2.9,
+      "backlog_s": 0,
+      "ready_after_start_s": 17.9,
+      "back_s": 140.8
+    },
+    {
+      "t_s": 180.0,
+      "service": "modern-db",
+      "down_s": 5.9,
+      "backlog_s": 0,
+      "ready_after_start_s": 77.3,
+      "back_s": 263.2
+    },
+    {
+      "t_s": 263.2,
+      "service": "modern-db",
+      "down_s": 2.4,
+      "backlog_s": 0,
+      "ready_after_start_s": 73.5,
+      "back_s": 339.1
+    }
+  ],
+  "drain_s": 20,
+  "dead_lettered": 0,
+  "reconciliation": {
+    "published": 59998,
+    "keys": 300,
+    "lost_before_kafka": 0,
+    "kafka_copies": 59998,
+    "kafka_duplicates": 0,
+    "out_of_order_first_arrivals": 0,
+    "stale_copies": 0,
+    "keys_missing_in_db": 0,
+    "keys_final_version_wrong": 0,
+    "applies_expected": 59998,
+    "applies_actual": 59998,
+    "missing_applies": 0,
+    "extra_applies": 0
+  },
+  "clean": true
+}

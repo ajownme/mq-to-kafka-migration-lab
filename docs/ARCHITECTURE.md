@@ -62,8 +62,9 @@ them via `telemetry/emitter.py`; `migration-lab record` buckets them into a `Sna
 
 ## Known gaps
 - Docker Desktop on a slow disk: per-commit fsync measured ~565 ms, so both Postgres containers run with
-  `synchronous_commit=off`. Fine for a lab; it means DB timings are not production-like, and a
-  modern-DB crash loses the last ~0.2 s of applies (docs/RESULTS.md section 6c).
+  `synchronous_commit=off`. Fine for a lab; it means DB timings are not production-like. The
+  modern consumer turns synchronous commit back on for its own session and batches its writes,
+  because it moves Kafka offsets after a commit (docs/RESULTS.md sections 6c-6d).
 - Live faults vs synthetic snapshots (`RAMP_END=1500 make fault-smoke`, 2026-10-30, dev laptop with HDD; short phases, not eval-length recordings):
   - S02: process p95 1.3 -> 803 ms, consumer lag up to 1,554, CDC lag and write rate flat. Close to synthetic.
   - S01: write rate 5 -> 1,603/s, `top_writer` = `legacy.batch_job`, consumer lag up to 8,660.

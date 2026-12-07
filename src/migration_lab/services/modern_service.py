@@ -1,5 +1,6 @@
 """Modern consumer: reads bridge events + Debezium CDC, upserts the modern DB, DLQs failures.
 Run on the live stack (B1), including the DLQ path and the control.json fault switches."""
+import functools
 import json
 import time
 
@@ -12,13 +13,14 @@ from .common import env, p95, read_control
 TOPICS = ["legacy.events.v1", "cdc.public.records"]
 DLQ = "modern.dlq"
 SUPPORTED_SCHEMA = 1
+BATCH = 500           # events per DB transaction: one fsync per batch, not per event
 
-UPSERT_IDEMPOTENT = ("INSERT INTO records (entity_id, version, apply_count) VALUES (%s, %s, 1) "
-                     "ON CONFLICT (entity_id) DO UPDATE SET version = EXCLUDED.version, "
+UPSERT_IDEMPOTENT = ("INSERT INTO records (entity_id, version, origin, apply_count) VALUES (%s, %s, %s, 1) "
+                     "ON CONFLICT (entity_id) DO UPDATE SET version = EXCLUDED.version, origin = EXCLUDED.origin, "
                      "apply_count = records.apply_count + 1, updated_at = now() "
                      "WHERE records.version < EXCLUDED.version")
-UPSERT_NAIVE = ("INSERT INTO records (entity_id, version, apply_count) VALUES (%s, %s, 1) "
-                "ON CONFLICT (entity_id) DO UPDATE SET version = EXCLUDED.version, "
+UPSERT_NAIVE = ("INSERT INTO records (entity_id, version, origin, apply_count) VALUES (%s, %s, %s, 1) "
+                "ON CONFLICT (entity_id) DO UPDATE SET version = EXCLUDED.version, origin = EXCLUDED.origin, "
                 "apply_count = records.apply_count + 1, updated_at = now()")   # double-applies on replay
 
 
@@ -30,39 +32,81 @@ def error_class(exc: Exception) -> str:
     return "schema_validation" if isinstance(exc, SchemaValidationError) else type(exc).__name__
 
 
-def parse(topic: str, raw: bytes) -> tuple[str, int]:
+def parse(topic: str, raw: bytes) -> tuple[str, int, str] | None:
+    """(entity_id, version, origin), or None for an echo: a legacy row whose current version was
+    written by the reverse lane (origin modern) comes back through CDC and must not be re-applied."""
     body = json.loads(raw)
     if topic.startswith("cdc."):                               # Debezium envelope
         after = (body.get("payload") or body)["after"]
-        return after["entity_id"], int(after["version"])
+        origin = after.get("origin") or "legacy"
+        return None if origin == "modern" else (after["entity_id"], int(after["version"]), origin)
     if body.get("schema_version") != SUPPORTED_SCHEMA:
         raise SchemaValidationError(f"schema_version {body.get('schema_version')}")
-    return body["entity_id"], int(body["version"])
+    if body.get("origin") == "modern":
+        return None
+    return body["entity_id"], int(body["version"]), body.get("origin", "legacy")
 
 
 def connect_db(dsn: str):
-    """Connect, waiting out a restarting database ("the database system is starting up")."""
+    """Connect, waiting out a restarting database ("the database system is starting up").
+    The server runs synchronous_commit=off (fsync took ~565 ms on the dev disk), but this
+    consumer turns it back on for its own session: it stores Kafka offsets after a commit, so a
+    commit must survive a crash. Batching (apply_batch) keeps it to one fsync per batch."""
     while True:
         try:
-            return psycopg.connect(dsn, autocommit=True, connect_timeout=3)
+            db = psycopg.connect(dsn, autocommit=True, connect_timeout=3)
+            db.execute("SET synchronous_commit = on")
+            return db
         except psycopg.OperationalError as exc:
             print(f"modern DB unavailable, retrying: {str(exc).strip()[:120]}", flush=True)
             time.sleep(1)
 
 
-def upsert(db, sql: str, params: tuple, reconnect):
-    """Losing our own database is not the event's fault, so it must not dead-letter the event:
-    reconnect and retry instead. If the lost attempt had committed, the version guard turns the
-    retry into a no-op. Returns the connection in use. Errors on a healthy connection propagate."""
+def _connection_lost(db, exc: Exception) -> bool:
+    return isinstance(exc, psycopg.OperationalError) and (db.closed or db.broken)
+
+
+def apply_batch(db, sql: str, rows: list[tuple], reconnect, before_each=lambda: None):
+    """Apply rows in one durable transaction. Returns (connection, {row index: error}, ms per row).
+
+    - Our own connection lost: reconnect and retry the whole batch. Losing our database is not
+      the events' fault, so they must not be dead-lettered; if the lost attempt had committed,
+      the version guard turns the retry into a no-op.
+    - A statement error on a healthy connection: the transaction rolled back, so apply the rows
+      one by one to find the bad ones and report them (the caller dead-letters those only).
+    """
     while True:
         try:
-            db.execute(sql, params)
-            return db
-        except psycopg.OperationalError:
-            if not (db.closed or db.broken):
-                raise
+            ms = []
+            with db.transaction():
+                for row in rows:
+                    t = time.time()
+                    before_each()
+                    db.execute(sql, row)
+                    ms.append((time.time() - t) * 1000)
+            return db, {}, ms
+        except psycopg.Error as exc:
+            if not _connection_lost(db, exc):
+                break
             print("modern DB connection lost, reconnecting", flush=True)
             db = reconnect()
+    errors: dict[int, Exception] = {}
+    ms = []
+    for i, row in enumerate(rows):
+        while True:
+            try:
+                t = time.time()
+                with db.transaction():
+                    db.execute(sql, row)
+                ms.append((time.time() - t) * 1000)
+                break
+            except psycopg.Error as exc:
+                if _connection_lost(db, exc):
+                    db = reconnect()
+                    continue
+                errors[i] = exc
+                break
+    return db, errors, ms
 
 
 def consumer_lag(c: Consumer) -> float:
@@ -88,6 +132,7 @@ def dlq_depth(c: Consumer) -> float:
 def main() -> None:
     tel = Telemetry(env("TELEMETRY_PATH", "/telemetry/modern.jsonl"), "modern")
     idempotent = env("IDEMPOTENT", "true").lower() == "true"
+
     def reconnect():
         return connect_db(env("MODERN_DSN"))
 
@@ -96,14 +141,14 @@ def main() -> None:
     # 10 s instead of librdkafka's 5 min default so a late registration is picked up promptly.
     c = Consumer({"bootstrap.servers": env("KAFKA_BOOTSTRAP"), "group.id": "modern-service",
                   "auto.offset.reset": "earliest", "enable.auto.commit": True,
-                  # Commit only offsets stored after the DB write (or DLQ hand-off), not every
-                  # offset poll() returned: a crash between the two would otherwise skip an event.
+                  # Commit only offsets stored after the batch is durable in the DB (or flushed to
+                  # the DLQ), not every offset consume() returned: a crash in between would skip it.
                   "enable.auto.offset.store": False,
                   "topic.metadata.refresh.interval.ms": 10000})
     c.subscribe(TOPICS)
     dlq = Producer({"bootstrap.servers": env("KAFKA_BOOTSTRAP")})
     times: list[float] = []
-    errors = processed = 0
+    errors = processed = echoes = 0
     last_emit = time.time()
     paused = False
     dlq_first_ts, dlq_error_class = None, None   # in-process only: reset if the service restarts
@@ -114,26 +159,41 @@ def main() -> None:
         if stall != paused and c.assignment():
             (c.pause if stall else c.resume)(c.assignment())
             paused = stall
-        msg = c.poll(1.0)
-        if msg is not None and not msg.error():
+        msgs = [m for m in c.consume(num_messages=BATCH, timeout=1.0) if not m.error()]
+        if msgs:
             ctl = read_control()
-            t0 = time.time()
-            processed += 1
-            try:
-                if ctl["fail"]:
-                    raise ConnectionRefusedError(ctl["fail_class"])
-                time.sleep(ctl["extra_latency_ms"] / 1000)
-                entity, version = parse(msg.topic(), msg.value())
-                db = upsert(db, UPSERT_IDEMPOTENT if idempotent else UPSERT_NAIVE, (entity, version),
-                            reconnect)
-            except Exception as exc:  # noqa: BLE001  any event failure goes to the DLQ by design
-                errors += 1
-                dlq_error_class = ctl["fail_class"] if ctl["fail"] else error_class(exc)
+            processed += len(msgs)
+            failed: list[tuple] = []          # (message, error class)
+            todo: list[tuple] = []            # (message, (entity, version))
+            for m in msgs:
+                if ctl["fail"]:               # injected downstream outage (S05)
+                    failed.append((m, ctl["fail_class"]))
+                    times.append(0.0)
+                    continue
+                try:
+                    row = parse(m.topic(), m.value())
+                    if row is None:
+                        echoes += 1
+                    else:
+                        todo.append((m, row))
+                except Exception as exc:  # noqa: BLE001  a bad event goes to the DLQ by design
+                    failed.append((m, error_class(exc)))
+            if todo:
+                db, errs, ms = apply_batch(
+                    db, UPSERT_IDEMPOTENT if idempotent else UPSERT_NAIVE, [r for _, r in todo],
+                    reconnect, before_each=functools.partial(time.sleep, ctl["extra_latency_ms"] / 1000))
+                times.extend(ms)
+                failed += [(todo[i][0], error_class(e)) for i, e in errs.items()]
+            if failed:
+                errors += len(failed)
+                dlq_error_class = failed[-1][1]
                 dlq_first_ts = dlq_first_ts or time.time()
-                dlq.produce(DLQ, value=msg.value(), headers={"error_class": dlq_error_class})
-                dlq.poll(0)
-            times.append((time.time() - t0) * 1000)
-            c.store_offsets(msg)
+                for m, cls in failed:
+                    dlq.produce(DLQ, value=m.value(), headers={"error_class": cls})
+                if dlq.flush(30):             # the DLQ copy must be durable before the offset moves
+                    raise SystemExit("modern: dead-letter hand-off failed, exiting to reprocess")
+            for m in msgs:                    # committed (or dead-lettered): now safe to move on
+                c.store_offsets(m)
         if time.time() - last_emit >= 10:
             elapsed = time.time() - last_emit
             facts = {"consumer_idempotent": idempotent, "dlq_error_class": dlq_error_class,

@@ -57,7 +57,7 @@ def test_bridge_flags_failure_instead_of_crashing_the_receiver_thread():
 
 def test_modern_parse_rejects_unsupported_schema():
     ok = json.dumps(envelope("legacy", "rec-1", 2)).encode()
-    assert parse("legacy.events.v1", ok) == ("rec-1", 2)
+    assert parse("legacy.events.v1", ok) == ("rec-1", 2, "legacy")
     drifted = json.dumps({**envelope("legacy", "rec-1", 2), "schema_version": 2}).encode()
     with pytest.raises(SchemaValidationError) as e:
         parse("legacy.events.v1", drifted)
@@ -67,32 +67,67 @@ def test_modern_parse_rejects_unsupported_schema():
 
 def test_modern_parse_reads_debezium_envelope():
     raw = json.dumps({"schema": {}, "payload": {"after": {"entity_id": "rec-9", "version": 7}}})
-    assert parse("cdc.public.records", raw.encode()) == ("rec-9", 7)
+    assert parse("cdc.public.records", raw.encode()) == ("rec-9", 7, "legacy")
+
+
+def test_modern_parse_drops_reverse_lane_echoes_from_cdc():
+    raw = {"payload": {"after": {"entity_id": "rec-9", "version": 8, "origin": "modern"}}}
+    assert parse("cdc.public.records", json.dumps(raw).encode()) is None
+
 
 
 class _FakeDb:
-    def __init__(self, fail: bool, broken: bool = True):
-        self.fail, self.broken, self.closed, self.calls = fail, broken, False, 0
+    """Stands in for a psycopg connection: fails on the listed rows."""
 
-    def execute(self, *_):
-        self.calls += 1
-        if self.fail:
-            import psycopg
+    def __init__(self, fail_rows=(), lost=False):
+        self.fail_rows, self.lost = set(fail_rows), lost
+        self.closed = self.broken = False
+        self.committed: list = []
+        self._tx: list | None = None
+
+    def transaction(self):
+        import contextlib
+
+        @contextlib.contextmanager
+        def tx():
+            self._tx = []
+            yield
+            self.committed += self._tx       # only reached if nothing raised: commit
+
+        return tx()
+
+    def execute(self, _sql, row):
+        import psycopg
+        if self.lost:
+            self.broken = True
             raise psycopg.OperationalError("server closed the connection unexpectedly")
+        if row in self.fail_rows:
+            raise psycopg.DataError("bad row")
+        self._tx.append(row)
 
 
-def test_upsert_reconnects_when_its_own_db_connection_is_lost():
-    from migration_lab.services.modern_service import upsert
-    dead, fresh = _FakeDb(fail=True), _FakeDb(fail=False)
-    assert upsert(dead, "sql", (), reconnect=lambda: fresh) is fresh
-    assert fresh.calls == 1
+def test_batch_commits_all_rows_in_one_transaction():
+    from migration_lab.services.modern_service import apply_batch
+    db = _FakeDb()
+    _, errors, ms = apply_batch(db, "sql", [("a", 1), ("b", 1)], reconnect=lambda: None)
+    assert db.committed == [("a", 1), ("b", 1)] and errors == {} and len(ms) == 2
 
 
-def test_upsert_lets_errors_on_a_healthy_connection_reach_the_dlq():
-    import psycopg
+def test_batch_reconnects_and_retries_when_its_own_db_is_lost():
+    from migration_lab.services.modern_service import apply_batch
+    fresh = _FakeDb()
+    db, errors, _ = apply_batch(_FakeDb(lost=True), "sql", [("a", 1)], reconnect=lambda: fresh)
+    assert db is fresh and fresh.committed == [("a", 1)] and errors == {}
+
+
+def test_batch_isolates_a_bad_row_and_still_applies_the_rest():
+    from migration_lab.services.modern_service import apply_batch
+    db = _FakeDb(fail_rows=[("b", 1)])
+    _, errors, _ = apply_batch(db, "sql", [("a", 1), ("b", 1), ("c", 1)],
+                               reconnect=lambda: pytest_fail())
+    assert db.committed == [("a", 1), ("c", 1)] and list(errors) == [1]
+
+
+def pytest_fail():
     import pytest
-
-    from migration_lab.services.modern_service import upsert
-    db = _FakeDb(fail=True, broken=False)
-    with pytest.raises(psycopg.OperationalError):
-        upsert(db, "sql", (), reconnect=lambda: pytest.fail("must not reconnect"))
+    pytest.fail("must not reconnect on a healthy connection")

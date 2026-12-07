@@ -104,7 +104,7 @@ Windows notes and troubleshooting are in [docs/SETUP.md](docs/SETUP.md).
 |---|---|
 | Live stack, monitor, fault injector | **Runs** on Docker Desktop / WSL 2; every fault exercised |
 | Live recordings | **10 scenarios** recorded (2026-12-03), one run each; released as `data-v1` |
-| Delivery guarantees | **Tested** with SIGKILLs under load ([RESULTS.md](docs/RESULTS.md#6-delivery-guarantees-under-crashes-verified-2026-12-04)): bridge and consumer (20 kills), ActiveMQ and Kafka (6), modern DB (4). After the fixes: 0 lost in transit, 0 applied twice, order kept per key. Open gap: a DB kill drops the last ~0.2 s of applies (`synchronous_commit=off`), P1d |
+| Delivery guarantees | **Tested** with SIGKILLs under load ([RESULTS.md](docs/RESULTS.md#6-delivery-guarantees-under-crashes-verified-2026-12-04)): bridge and consumer (20 kills), ActiveMQ and Kafka (6), modern DB (4). After the fixes: **0 lost, 0 applied twice, order kept per key** for every component |
 | Modern -> legacy lane, reconciliation, S07/S09 | **Planned** (B3) |
 | Schema registry / contract checks | **Planned** (P2) |
 

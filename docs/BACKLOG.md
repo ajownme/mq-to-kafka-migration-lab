@@ -23,13 +23,12 @@ moved to [ai-incident-triage-agents](https://github.com/ajownme/ai-incident-tria
 - [x] **P1c. Modern-DB crash** (2026-12-07): before the fix, the consumer never reconnected and
       dead-lettered 80% of events. Now it reconnects and retries: 0 dead letters, 0 wrong final
       versions, but 157 applies lost to `synchronous_commit=off` (P1d).
+- [x] **P1d. Durable apply** (2026-12-07): batches of up to 500 events in one synchronous-commit
+      transaction, offsets stored after it. Modern-DB kills: 0 missing (was 157). 20 process
+      kills: still clean.
 
 ## Next
-- [ ] **P1d. Durable apply.** With `synchronous_commit=off`, a modern-DB kill lost 157 applies
-      that the consumer had already committed past (RESULTS 6c). Apply events in batches inside
-      one transaction with synchronous commit, then store the offsets, so one fsync covers a
-      batch (~565 ms per fsync on this disk). Re-run `--targets modern-db`; target 0 missing.
-      Also 3 runs per crash configuration for spread.
+- [ ] **Crash-test spread:** 3 runs per crash configuration (RESULTS section 6).
 - [ ] **B3. Reverse lane (modern -> legacy)** through the bridge, plus S07 (reverse-lane failure)
       and S09 (write conflict from near-simultaneous updates on both sides). Add a reconciliation
       check that both databases agree. This is the core of running two systems side by side.

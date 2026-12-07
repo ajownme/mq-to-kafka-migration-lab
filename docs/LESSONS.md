@@ -104,7 +104,8 @@ Detail: [RESULTS.md section 6](RESULTS.md#6-delivery-guarantees-under-crashes-ve
 - **"Committed" depends on a setting.** With `synchronous_commit=off`, a commit Postgres has
   confirmed can still vanish in a crash. A DB kill lost 157 applies the consumer had already
   committed its offsets past. A speed setting chosen early for a slow disk turned out to be a
-  delivery guarantee.
+  delivery guarantee. Turning it back on per event would cost one fsync each (~565 ms here);
+  batching 500 events per durable transaction fixed the loss and made the consumer faster.
 - **My first broker test was wrong, and the numbers looked plausible anyway.** It killed Kafka every
   ~55 s, faster than Kafka recovers, so Kafka was down for most of the run and 74% of events were
   lost. Kafka's own logs showed it never reached "started" between kills. The test now waits until
