@@ -86,9 +86,12 @@ def summarize_locks(samples: list[list[dict]]) -> dict:
 
 
 def writers(rows: list[dict]) -> list[str]:
-    """application_name of every session currently running a write statement."""
+    """application_name of every session currently running a write statement. A session waiting
+    on a lock is not writing: before P4 it was counted, and in live S04 the batch job, blocked for
+    22 min behind the stale lock, became top_writer while it wrote nothing."""
     return [r["application_name"] or "unknown" for r in rows
-            if r["state"] == "active" and WRITE_STMT.match(r["query"] or "")]
+            if r["state"] == "active" and r.get("wait_event_type") != "Lock"
+            and WRITE_STMT.match(r["query"] or "")]
 
 
 def top_writer(seen: deque, now: float, window_s: float = TOP_WRITER_WINDOW_S) -> str | None:

@@ -59,11 +59,26 @@ What stands out:
 - **S10-B: a pinned throttle with a near-empty queue.** CPU throttle 1.00 while the bridge kept up
   (queue peak 215, then 3 at steady state). The S03 calibration below explains why.
 - **S02 and S06-A match the synthetic shape closely.** S08 (stall) matches on lag.
-- **Open question, S04:** live lock-wait p95 peaked at 451,377 ms (7.5 min), although the app's
-  lock timeout is 5 s. The likely cause is the monitor counting sessions other than the app's
-  (for example the injector's own lock holder) in `pg_stat_activity` wait times. This is not
-  verified yet; until it is, read S04's live lock-wait magnitude as unreliable. The blocker
-  age/idle signals agree with synthetic.
+- **S04's 451,377 ms lock wait is real, and it is the batch job's (P4, resolved 2026-12-08).**
+  The live lock-wait p95 peaked at 7.5 min at t=900 (1,349 s by t=1800), although the app's lock
+  timeout is 5 s. The earlier guess (the monitor counting the injector's own session) was wrong.
+  - **From the recording:** from t~452 s the signal grows by exactly 10 s every 10 s. That is one
+    session waiting continuously. The rows are not consistent with many 5 s app timeouts.
+  - **From the code:** every batch-job run starts its first 1,000-row chunk at id 1, and the stale
+    lock holds ids 1-1,000. The batch job, unlike the app, sets no `lock_timeout`.
+  - **Live check:** a 90 s stale lock plus a 1,000-row batch request. `pg_stat_activity` showed
+    `legacy.batch_job` waiting on Lock for 16 -> 31 -> 47 -> 62 s, while `legacy.app` waits stayed
+    at 2-3 s.
+  - **Side effects:**
+    1. The monitor reported the blocked batch job as `top_writer` from t=670, while it wrote
+       nothing. `writers()` now ignores sessions waiting on a lock (test added). The recorded fact
+       is kept as is; see DATA-CONTRACT known limits.
+    2. **New:** legacy-sync (B3) also has no `lock_timeout`. In the live check it waited 18 -> 65 s
+       on a locked row, and because the reverse lane is applied in order, every modern event
+       queued behind it. A stale lock in legacy now stalls the whole modern -> legacy lane
+       (backlog).
+  The magnitude is therefore right, but it measures the batch job's stall, not the app's
+  experience. The synthetic S04 (5,891 ms) models only the app.
 
 ## 2. S03 calibration: making a bridge saturate realistically (verified, 2026-11-18)
 
@@ -256,6 +271,26 @@ Live recordings in `data-v1` were made with the earlier one-event-at-a-time cons
 - **More than one partition.** Each topic has one partition, so per-key order follows from partition
   order. With more partitions it holds because the bridge keys by `entity_id`.
 - **Spread.** One run per configuration.
+
+### 6e. Spread: three runs per crash test (2026-12-07/08)
+
+Same code, different seeds (`delivery_test.py --persistent --seed 11|12`, `reverse_crash_test.py --seed 11|12`;
+evidence files `20261207T2236*`, `T2346*`, `T2357*` and `*-reverse-*`):
+
+| | run 1 | run 2 | run 3 |
+|---|---|---|---|
+| forward lane, 20 kills: events / lost / missing applies / applied twice | 59,998 / 0 / 0 / 0 | 59,999 / 0 / 0 / 0 | 59,999 / 0 / 0 / 0 |
+| forward lane: duplicate copies in Kafka (absorbed by the guard) | 26 | 35 | 13 |
+| reverse lane, 15 kills: events / lost / outbox left | 5,246 / 0 / 0 | 5,104 / 0 / 0 | 5,171 / 0 / 0 |
+| reverse lane: conflicts parked / reverse DLQ growth | 32 / 32 | 140 / 176 | 25 / 25 |
+
+The guarantees held in every run. In run 2 the reverse DLQ grew by 36 more than the conflicts:
+- **Possible causes:** duplicate dead letters from a kill between the send and the commit (the
+  designed behaviour), or conflicts on events published just before the test window. Not
+  attributed.
+- **Why run 2 had so many conflicts:** it started right after a forward-lane crash test, so the
+  forward lane was still catching up.
+- Conflict counts depend on forward-lane lag, so they spread widely (25-140).
 
 ## 7. Two systems side by side: the reverse lane (B3, verified 2026-12-07)
 

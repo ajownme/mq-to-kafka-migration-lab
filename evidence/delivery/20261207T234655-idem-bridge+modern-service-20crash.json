@@ -1,0 +1,203 @@
+{
+  "run": "20261207T234655",
+  "idempotent_consumer": true,
+  "params": {
+    "crashes": 20,
+    "duration": 300,
+    "rate": 200,
+    "keys": 300,
+    "targets": "bridge,modern-service",
+    "backlog": 0,
+    "persistent": true,
+    "seed": 11,
+    "drain_timeout": 180,
+    "out": null
+  },
+  "publish_s": 300,
+  "crashes_inside_load": 20,
+  "producer": {
+    "unconfirmed": 0,
+    "resent": 0,
+    "reconnects": 0
+  },
+  "crashes": [
+    {
+      "t_s": 14.3,
+      "service": "bridge",
+      "down_s": 4.7,
+      "backlog_s": 0,
+      "ready_after_start_s": 7.1,
+      "back_s": 26.1
+    },
+    {
+      "t_s": 28.6,
+      "service": "modern-service",
+      "down_s": 5.4,
+      "backlog_s": 0,
+      "ready_after_start_s": 6.4,
+      "back_s": 40.3
+    },
+    {
+      "t_s": 42.9,
+      "service": "bridge",
+      "down_s": 7.5,
+      "backlog_s": 0,
+      "ready_after_start_s": 4.8,
+      "back_s": 55.2
+    },
+    {
+      "t_s": 57.1,
+      "service": "modern-service",
+      "down_s": 4.8,
+      "backlog_s": 0,
+      "ready_after_start_s": 7.9,
+      "back_s": 69.8
+    },
+    {
+      "t_s": 71.4,
+      "service": "bridge",
+      "down_s": 5.0,
+      "backlog_s": 0,
+      "ready_after_start_s": 6.3,
+      "back_s": 82.8
+    },
+    {
+      "t_s": 85.7,
+      "service": "modern-service",
+      "down_s": 5.5,
+      "backlog_s": 0,
+      "ready_after_start_s": 8.8,
+      "back_s": 100.0
+    },
+    {
+      "t_s": 100.0,
+      "service": "bridge",
+      "down_s": 3.1,
+      "backlog_s": 0,
+      "ready_after_start_s": 5.4,
+      "back_s": 108.5
+    },
+    {
+      "t_s": 114.3,
+      "service": "modern-service",
+      "down_s": 5.1,
+      "backlog_s": 0,
+      "ready_after_start_s": 5.8,
+      "back_s": 125.2
+    },
+    {
+      "t_s": 128.6,
+      "service": "bridge",
+      "down_s": 5.8,
+      "backlog_s": 0,
+      "ready_after_start_s": 6.3,
+      "back_s": 140.6
+    },
+    {
+      "t_s": 142.9,
+      "service": "modern-service",
+      "down_s": 6.8,
+      "backlog_s": 0,
+      "ready_after_start_s": 5.7,
+      "back_s": 155.3
+    },
+    {
+      "t_s": 157.1,
+      "service": "bridge",
+      "down_s": 2.6,
+      "backlog_s": 0,
+      "ready_after_start_s": 5.9,
+      "back_s": 165.6
+    },
+    {
+      "t_s": 171.4,
+      "service": "modern-service",
+      "down_s": 3.8,
+      "backlog_s": 0,
+      "ready_after_start_s": 5.7,
+      "back_s": 180.9
+    },
+    {
+      "t_s": 185.7,
+      "service": "bridge",
+      "down_s": 2.5,
+      "backlog_s": 0,
+      "ready_after_start_s": 5.2,
+      "back_s": 193.5
+    },
+    {
+      "t_s": 200.0,
+      "service": "modern-service",
+      "down_s": 6.9,
+      "backlog_s": 0,
+      "ready_after_start_s": 5.9,
+      "back_s": 212.8
+    },
+    {
+      "t_s": 214.3,
+      "service": "bridge",
+      "down_s": 6.2,
+      "backlog_s": 0,
+      "ready_after_start_s": 5.8,
+      "back_s": 226.2
+    },
+    {
+      "t_s": 228.6,
+      "service": "modern-service",
+      "down_s": 2.3,
+      "backlog_s": 0,
+      "ready_after_start_s": 6.2,
+      "back_s": 237.0
+    },
+    {
+      "t_s": 242.9,
+      "service": "bridge",
+      "down_s": 7.9,
+      "backlog_s": 0,
+      "ready_after_start_s": 5.6,
+      "back_s": 256.3
+    },
+    {
+      "t_s": 257.1,
+      "service": "modern-service",
+      "down_s": 7.8,
+      "backlog_s": 0,
+      "ready_after_start_s": 5.1,
+      "back_s": 270.1
+    },
+    {
+      "t_s": 271.4,
+      "service": "bridge",
+      "down_s": 5.9,
+      "backlog_s": 0,
+      "ready_after_start_s": 6.2,
+      "back_s": 283.5
+    },
+    {
+      "t_s": 285.7,
+      "service": "modern-service",
+      "down_s": 5.7,
+      "backlog_s": 0,
+      "ready_after_start_s": 5.6,
+      "back_s": 297.0
+    }
+  ],
+  "drain_s": 25,
+  "dead_lettered": 0,
+  "reconciliation": {
+    "published": 59999,
+    "keys": 300,
+    "lost_before_kafka": 0,
+    "kafka_copies": 60034,
+    "kafka_duplicates": 35,
+    "out_of_order_first_arrivals": 0,
+    "stale_copies": 1,
+    "keys_missing_in_db": 0,
+    "keys_final_version_wrong": 0,
+    "applies_expected": 59999,
+    "applies_actual": 59999,
+    "missing_applies": 0,
+    "extra_applies": 0
+  },
+  "clean": true
+}

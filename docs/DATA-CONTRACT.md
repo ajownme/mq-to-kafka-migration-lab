@@ -80,3 +80,9 @@ enforces that.
   `data-v1` live recordings predate both.
 - S06-B has no live recording (no live fault produces a `deserialization` dead letter).
 - Facts are emitted every 10 s, so a fact can lag its cause by up to one interval.
+- **`top_writer` in live S04 (`data-v1`, `data-v1.1`) is misattributed from t=670 s.** It reads
+  `legacy.batch_job`, but the batch job was blocked behind the stale lock and wrote nothing. Until
+  2026-12-08 the monitor counted a session waiting on a lock inside an UPDATE as writing (P4, fixed
+  in the monitor; RESULTS section 1). The recorded value stays as recorded; the next release will
+  carry the corrected fact.
+- `e2e_lag_s_p95` (P3) is not in any recording up to `data-v1.1`.

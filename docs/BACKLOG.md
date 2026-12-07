@@ -46,13 +46,21 @@ moved to [ai-incident-triage-agents](https://github.com/ajownme/ai-incident-tria
       (`--profile observability`). A 150k-row burst: CDC lag max 1.3 s, end-to-end p95 2.4 -> 4.8 s
       (RESULTS 9).
 
+- [x] **P4. S04 lock-wait magnitude** (2026-12-08): real, and it is the batch job (no
+      `lock_timeout`, first chunk always on the locked ids), confirmed live. Fixed `top_writer`
+      counting lock-blocked sessions as writers. Found legacy-sync stalling the reverse lane.
+- [x] **Crash-test spread** (2026-12-08): 3 runs each, forward and reverse lane: 0 lost in all
+      (RESULTS 6e).
+
 ## Next
+- [ ] **Reverse lane behind a stale lock.** legacy-sync has no `lock_timeout`, so one locked
+      legacy row stalls every modern -> legacy event (RESULTS 1, P4). Options: a lock timeout plus
+      a per-record retry queue (keeps per-key order, frees the others), or parking with a
+      `lock_timeout` error class. Add it to S04's expected signature.
 - [ ] **Stale-write prevention / ownership policy.** B13 detects and parks conflicts; avoiding
       them needs a per-record or per-field owner, or modern writes gated on forward-lane lag.
-- [ ] **Crash-test spread:** 3 runs per crash configuration (RESULTS section 6).
-- [ ] **P4. Resolve the S04 lock-wait magnitude** (live p95 451 s against a 5 s lock timeout;
-      docs/RESULTS.md section 1): check which sessions the monitor counts.
-- [ ] **Repeat live runs** (3x per scenario) for spread, then release `data-v1.1`.
+- [ ] **Repeat live runs** (3x per scenario, ~10 h) for spread, then release `data-v1.2` (adds
+      `e2e_lag_s_p95`, the corrected `top_writer`, base-version conflicts in S09).
 - [ ] **B5 leftovers:**
   - The S03 live confounder: the scheduled batch job fires during the ramp. Keep it, or pause it
     while recording.

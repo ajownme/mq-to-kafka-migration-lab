@@ -55,3 +55,11 @@ def test_reconcile_counts_settled_divergence_and_same_version_conflicts():
               ("c", 1, "legacy", 60),          # modern behind and settled: diverged
               ("d", 3, "legacy", 60)]          # legacy changed 5 s ago: still in flight
     assert reconcile(legacy, modern) == (3, 1)  # e is missing on the modern side: diverged
+
+
+def test_a_writer_blocked_on_a_lock_is_not_the_top_writer():
+    """P4: live S04's batch job sat 22 min in an UPDATE behind the stale lock and was reported as
+    top_writer while it wrote nothing."""
+    rows = [row(1, "active", app="legacy.batch_job", wait="Lock", query="UPDATE records SET ..."),
+            row(2, "active", app="legacy.app", query="UPDATE records SET ...")]
+    assert writers(rows) == ["legacy.app"]

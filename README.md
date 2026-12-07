@@ -115,7 +115,7 @@ Windows notes and troubleshooting are in [docs/SETUP.md](docs/SETUP.md).
 |---|---|
 | Live stack, monitor, fault injector | **Runs** on Docker Desktop / WSL 2; every fault exercised |
 | Live recordings | **12 scenarios** recorded (10 on 2026-12-03, S07/S09 on 2026-12-07), one run each; released as `data-v1.1` |
-| Delivery guarantees | **Tested** with SIGKILLs under load ([RESULTS.md](docs/RESULTS.md#6-delivery-guarantees-under-crashes-verified-2026-12-04)): bridge and consumer (20 kills), ActiveMQ and Kafka (6), modern DB (4). After the fixes: **0 lost, 0 applied twice, order kept per key** for every component |
+| Delivery guarantees | **Tested** with SIGKILLs under load ([RESULTS.md](docs/RESULTS.md#6-delivery-guarantees-under-crashes-verified-2026-12-04)): bridge and consumer (20 kills, 3 runs), ActiveMQ and Kafka (6), modern DB (4), the reverse lane (15 kills, 3 runs). After the fixes: **0 lost, 0 applied twice, order kept per key** for every component, in every run |
 | Modern -> legacy lane, reconciliation, S07/S09 | **Runs** (2026-12-07); S07/S09 recorded live in `data-v1.1`. Inbox and optimistic concurrency (B13); reverse-lane crash test with 15 kills: **0 lost**, every conflict parked ([RESULTS.md](docs/RESULTS.md#7a-inbox-and-optimistic-concurrency-crash-test-of-the-reverse-lane-b13-verified-2026-12-07)) |
 | Schema registry / contract checks | **Runs** (2026-12-07): `migration-lab contract-check` in CI; modern-service validates against its reader schema ([EVENT-CONTRACT.md](docs/EVENT-CONTRACT.md)) |
 

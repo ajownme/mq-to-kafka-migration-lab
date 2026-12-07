@@ -1,0 +1,150 @@
+{
+  "test": "reverse-lane crash test (B13)",
+  "started": "2026-12-08T00:03:43",
+  "args": {
+    "crashes": 15,
+    "duration": 300,
+    "rate": 20,
+    "targets": "modern-app,bridge,legacy-sync",
+    "seed": 12,
+    "drain_timeout": 300,
+    "out": "evidence/delivery"
+  },
+  "crashes": [
+    {
+      "t_s": 18.8,
+      "service": "modern-app",
+      "down_s": 4.8,
+      "backlog_s": 0,
+      "ready_after_start_s": 4.9,
+      "back_s": 28.5
+    },
+    {
+      "t_s": 37.5,
+      "service": "bridge",
+      "down_s": 5.9,
+      "backlog_s": 0,
+      "ready_after_start_s": 5.4,
+      "back_s": 48.8
+    },
+    {
+      "t_s": 56.3,
+      "service": "legacy-sync",
+      "down_s": 6.0,
+      "backlog_s": 0,
+      "ready_after_start_s": 4.9,
+      "back_s": 67.1
+    },
+    {
+      "t_s": 75.0,
+      "service": "modern-app",
+      "down_s": 2.9,
+      "backlog_s": 0,
+      "ready_after_start_s": 4.1,
+      "back_s": 81.9
+    },
+    {
+      "t_s": 93.8,
+      "service": "bridge",
+      "down_s": 2.1,
+      "backlog_s": 0,
+      "ready_after_start_s": 4.8,
+      "back_s": 100.6
+    },
+    {
+      "t_s": 112.5,
+      "service": "legacy-sync",
+      "down_s": 4.2,
+      "backlog_s": 0,
+      "ready_after_start_s": 5.7,
+      "back_s": 122.5
+    },
+    {
+      "t_s": 131.3,
+      "service": "modern-app",
+      "down_s": 3.6,
+      "backlog_s": 0,
+      "ready_after_start_s": 4.4,
+      "back_s": 139.3
+    },
+    {
+      "t_s": 150.0,
+      "service": "bridge",
+      "down_s": 6.9,
+      "backlog_s": 0,
+      "ready_after_start_s": 5.1,
+      "back_s": 162.0
+    },
+    {
+      "t_s": 168.8,
+      "service": "legacy-sync",
+      "down_s": 6.1,
+      "backlog_s": 0,
+      "ready_after_start_s": 4.6,
+      "back_s": 179.5
+    },
+    {
+      "t_s": 187.5,
+      "service": "modern-app",
+      "down_s": 5.6,
+      "backlog_s": 0,
+      "ready_after_start_s": 5.3,
+      "back_s": 198.4
+    },
+    {
+      "t_s": 206.3,
+      "service": "bridge",
+      "down_s": 5.3,
+      "backlog_s": 0,
+      "ready_after_start_s": 4.7,
+      "back_s": 216.3
+    },
+    {
+      "t_s": 225.0,
+      "service": "legacy-sync",
+      "down_s": 6.0,
+      "backlog_s": 0,
+      "ready_after_start_s": 4.8,
+      "back_s": 235.8
+    },
+    {
+      "t_s": 243.8,
+      "service": "modern-app",
+      "down_s": 2.9,
+      "backlog_s": 0,
+      "ready_after_start_s": 4.2,
+      "back_s": 250.8
+    },
+    {
+      "t_s": 262.5,
+      "service": "bridge",
+      "down_s": 4.6,
+      "backlog_s": 0,
+      "ready_after_start_s": 4.8,
+      "back_s": 272.0
+    },
+    {
+      "t_s": 281.3,
+      "service": "legacy-sync",
+      "down_s": 3.0,
+      "backlog_s": 0,
+      "ready_after_start_s": 4.3,
+      "back_s": 288.5
+    }
+  ],
+  "drain_s": 15.8,
+  "reconciliation": {
+    "kafka_events": 5171,
+    "kafka_duplicates": 0,
+    "processed": 5171,
+    "lost": 0,
+    "outcomes": {
+      "applied": 5146,
+      "conflict": 25
+    },
+    "dlq_growth": 25,
+    "dlq_short": 0,
+    "outbox_left": 0,
+    "clean": true
+  }
+}
