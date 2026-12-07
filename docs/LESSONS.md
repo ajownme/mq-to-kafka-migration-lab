@@ -133,3 +133,19 @@ Detail: [RESULTS.md section 7](RESULTS.md#7-two-systems-side-by-side-the-reverse
   events were in flight (first on the lane, then in the outbox) left a record diverged. Test
   harness code needs the same in-flight reasoning as the pipeline.
 
+
+## 7. A version guard cannot tell a redelivery from a stale write
+
+"Apply only if newer" makes redeliveries harmless, so it looks like the whole answer to
+at-least-once delivery. On a lane with two writers it is not. A modern write made on a copy two
+versions behind arrives older than the legacy row, which is exactly what a redelivery looks like,
+so it was acknowledged and dropped. No error, no dead letter, and no way to count afterwards. That
+also made one sentence in RESULTS ("nothing was lost") unverifiable; it is corrected there.
+
+The fix uses two standard pieces, each answering one question:
+- an inbox keyed by `event_id` answers "have I seen this event?";
+- a `base_version` on the event answers "was it written against what I have?".
+
+The reverse-lane crash test (15 kills, 5,246 events) then showed 0 lost and all 32 conflicts
+parked. The general point: idempotency and concurrency control are different properties, and one
+guard rarely gives both.

@@ -48,7 +48,10 @@ def write(db, rng: random.Random, ctl: dict) -> bool:
         row = db.execute(UPDATE, (status, entity)).fetchone()
         if row is None:
             return False
-        ev = envelope("modern", entity, row[0]) | {"payload": {"status": status}}
+        # base_version: the version this write was made against (B13: legacy-sync applies it only
+        # if legacy is still there; otherwise it is a write conflict, not a silent drop)
+        ev = envelope("modern", entity, row[0]) | {"base_version": row[0] - 1,
+                                                   "payload": {"status": status}}
         db.execute(OUTBOX, (json.dumps(ev),))
     return True
 

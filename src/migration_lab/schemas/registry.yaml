@@ -22,6 +22,7 @@ subjects:
     compatibility: FULL_TRANSITIVE
     versions:
       1: {file: modern.record_updated/v1.json, sha256: 18f8f19c73e2d6f288757aa2e8d9f9ddc4f50eb5db22b48ad342984d74302c4d}
+      2: {file: modern.record_updated/v2.json, sha256: c905f9db8623cc4de8707b1fbbe163b368a7cfde390a7e7384ad45b04f521613}   # B13: + base_version
     readers:
       legacy-sync: readers/legacy-sync.modern.record_updated.json
 

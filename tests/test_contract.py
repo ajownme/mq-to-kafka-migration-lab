@@ -29,8 +29,9 @@ def test_producers_emit_what_their_schema_allows():
     assert writer("legacy.record_updated").is_valid(legacy)
     rng = random.Random(1)
     for _ in range(50):                                          # modern_app.write, every status
-        ev = envelope("modern", "rec-2", 4) | {"payload": {"status": pick_status(rng, 0.5)}}
-        assert writer("modern.record_updated").is_valid(ev)
+        ev = envelope("modern", "rec-2", 4) | {"base_version": 3,
+                                                 "payload": {"status": pick_status(rng, 0.5)}}
+        assert writer("modern.record_updated", 2).is_valid(ev)
 
 
 def test_s06_drift_violates_the_producer_contract():

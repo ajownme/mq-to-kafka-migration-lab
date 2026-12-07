@@ -1,6 +1,7 @@
 """Reverse lane (B3) logic with fakes: bridge Kafka -> MQ, legacy-sync outcomes, modern-app picks."""
 import json
 import random
+from contextlib import contextmanager
 
 import pytest
 
@@ -75,19 +76,42 @@ def test_reverse_lane_exits_without_committing_when_the_broker_does_not_confirm(
 
 
 class FakeLegacyDb:
-    """Holds {entity: (version, origin)}; raises CheckViolation for status 'archived'."""
+    """Holds {entity: (version, origin)} and the inbox; raises CheckViolation for status
+    'archived'. transaction() rolls both back on an exception, like Postgres."""
 
-    def __init__(self, rows):
-        self.rows, self.closed, self.broken = dict(rows), False, False
+    def __init__(self, rows, fail_outcome_once=False):
+        self.rows, self.inbox = dict(rows), {}
+        self.closed = self.broken = False
+        self.fail_outcome_once = fail_outcome_once
         self._result = None
 
-    def execute(self, sql, params):
-        if sql.startswith("UPDATE"):
-            version, payload, entity, _ = params
+    @contextmanager
+    def transaction(self):
+        saved = dict(self.rows), dict(self.inbox)
+        try:
+            yield
+        except Exception:
+            self.rows, self.inbox = saved
+            raise
+
+    def execute(self, sql, params=()):
+        if sql.startswith("INSERT INTO reverse_inbox"):
+            new = params[0] not in self.inbox
+            if new:
+                self.inbox[params[0]] = "processing"
+            self._result = (params[0],) if new else None
+        elif sql.startswith("UPDATE reverse_inbox"):
+            if self.fail_outcome_once:                 # the connection dies before the commit
+                self.fail_outcome_once, self.broken = False, True
+                raise psycopg.OperationalError("server closed the connection")
+            self.inbox[params[1]] = params[0]
+        elif sql.startswith("UPDATE records"):
+            version, payload, entity, guard = params
             if json.loads(payload).get("status") == "archived":
                 raise psycopg.errors.CheckViolation("legacy_status_rule")
             cur = self.rows.get(entity)
-            ok = cur is not None and cur[0] < version
+            on_base = "version = %s RETURNING" in sql
+            ok = cur is not None and (cur[0] == guard if on_base else cur[0] < guard)
             if ok:
                 self.rows[entity] = (version, "modern")
             self._result = (1,) if ok else None
@@ -99,15 +123,44 @@ class FakeLegacyDb:
         return self._result
 
 
+def v2(entity, version, base, **kw):
+    """A modern event as modern-app writes it since B13 (schema v2: base_version)."""
+    return envelope("modern", entity, version) | {"base_version": base} | kw
+
+
 @pytest.mark.parametrize("current,incoming,outcome", [
     ((3, "legacy"), 4, "applied"),
     ((4, "modern"), 4, "stale"),          # redelivery of what is already applied
-    ((5, "legacy"), 4, "stale"),
+    ((5, "legacy"), 4, "stale"),          # v1 cannot tell this from a redelivery (B13)
     ((4, "legacy"), 4, "conflict"),       # both systems wrote version 4: S09
 ])
-def test_legacy_sync_outcomes(current, incoming, outcome):
+def test_legacy_sync_outcomes_v1_events_without_base_version(current, incoming, outcome):
     db = FakeLegacyDb({"rec-1": current})
-    assert classify(db, envelope("modern", "rec-1", incoming)) == outcome
+    with db.transaction():
+        assert classify(db, envelope("modern", "rec-1", incoming)) == outcome
+
+
+@pytest.mark.parametrize("current,base,outcome", [
+    ((3, "legacy"), 3, "applied"),
+    ((4, "legacy"), 3, "conflict"),       # S09: both sides bumped 3 -> 4
+    ((5, "legacy"), 3, "conflict"),       # B13: modern wrote on a stale copy; was dropped as stale
+    ((4, "modern"), 3, "conflict"),       # another modern write got there first
+])
+def test_legacy_sync_outcomes_with_base_version(current, base, outcome):
+    db = FakeLegacyDb({"rec-1": current})
+    with db.transaction():
+        assert classify(db, v2("rec-1", base + 1, base)) == outcome
+    assert classify(FakeLegacyDb({}), v2("rec-9", 2, 1)) == "missing"
+
+
+def test_redelivery_is_a_duplicate_by_event_id():
+    db = FakeLegacyDb({"rec-1": (3, "legacy")})
+    ev = v2("rec-1", 4, 3)
+    with db.transaction():
+        assert classify(db, ev) == "applied"
+    with db.transaction():
+        assert classify(db, ev) == "duplicate"
+    assert db.rows["rec-1"] == (4, "modern")
 
 
 class Frame:
@@ -139,3 +192,24 @@ def test_legacy_sync_parks_a_write_conflict_instead_of_dropping_it():
     assert conn.acked == ["m1"] and sync.counts["conflict"] == 1
     assert conn.sent[0][0] == "/queue/DLQ.modern.events"
     assert conn.sent[0][2]["error_class"] == "write_conflict"
+
+
+def test_conflict_is_parked_once_and_its_redelivery_is_a_duplicate():
+    conn = FakeStomp()
+    db = FakeLegacyDb({"rec-1": (5, "legacy")})
+    sync = Sync(conn, db, reconnect=lambda: db)
+    ev = v2("rec-1", 4, 3)
+    sync.on_message(Frame(ev, "m1"))
+    sync.on_message(Frame(ev, "m2"))                       # broker redelivers
+    assert [h["error_class"] for _, _, h in conn.sent] == ["write_conflict"]
+    assert sync.counts["conflict"] == 1 and sync.counts["duplicate"] == 1
+    assert db.inbox[ev["event_id"]] == "conflict" and db.rows["rec-1"] == (5, "legacy")
+
+
+def test_crash_between_dead_letter_and_commit_duplicates_the_dead_letter_never_loses_it():
+    conn = FakeStomp()
+    db = FakeLegacyDb({"rec-1": (5, "legacy")}, fail_outcome_once=True)
+    sync = Sync(conn, db, reconnect=lambda: db)
+    sync.on_message(Frame(v2("rec-1", 4, 3)))
+    assert not sync.failed and conn.acked == ["m1"]
+    assert [h["error_class"] for _, _, h in conn.sent] == ["write_conflict", "write_conflict"]

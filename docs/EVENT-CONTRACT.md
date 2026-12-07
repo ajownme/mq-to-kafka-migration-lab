@@ -22,6 +22,13 @@ The registry is a file reviewed in pull requests, not a service. It works like a
 | `legacy.record_updated` | legacy-app | ActiveMQ `/queue/legacy.events` -> Kafka `legacy.events.v1` | FULL_TRANSITIVE | modern-service |
 | `modern.record_updated` | modern-app (outbox) | Kafka `modern.events.v1` -> ActiveMQ `/queue/modern.events` | FULL_TRANSITIVE | legacy-sync |
 
+**First evolution through the process: `modern.record_updated` v2 (B13).** It adds an optional
+`base_version` for optimistic concurrency. It was registered as v2 with its own pinned hash; v1
+stays untouched, and the check passes because an optional field is FULL-compatible. The payload's
+`schema_version` stays 1. The registry version counts revisions; the payload's `schema_version` is
+the major version, and changes only with a breaking change, which would also need a new subject and
+topic. S06 is what happens when a producer bumps it anyway.
+
 - **Versions are the producer's schemas (JSON Schema 2020-12).** A published version is
   immutable. Its sha256 is pinned in the registry, so editing it fails CI; a change means adding
   the next version.
@@ -50,7 +57,7 @@ And on the current registry:
 $ migration-lab contract-check
 ok      legacy.record_updated: 1 version(s), FULL_TRANSITIVE
 ok      legacy.record_updated -> modern-service: reads v1
-ok      modern.record_updated: 1 version(s), FULL_TRANSITIVE
+ok      modern.record_updated: 2 version(s), FULL_TRANSITIVE
 WAIVED  modern.record_updated -> legacy-sync: payload.status: writer allows ['archived'], reader does not  [waived: S07. ...]
 
 0 error(s), 1 waived

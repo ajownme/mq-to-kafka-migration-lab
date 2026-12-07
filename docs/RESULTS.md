@@ -308,9 +308,52 @@ inference that was not traced event by event:
   numbers the legacy side had already used. The conflicts surfaced when the reverse lane flushed
   (166 between t=302 and t=322).
 
-Nothing was lost (every losing change is parked), but the two DBs disagreed on 161 records.
-A forward-lane backlog is not only stale reads on the modern side; with two writers it becomes
-conflicting writes. Backlog: guard modern writes on records with pending inbound changes.
+The two DBs disagreed on 161 records. A forward-lane backlog is not only stale reads on the
+modern side; with two writers it becomes conflicting writes.
+
+**Correction (2026-12-07, B13).** This section first said "nothing was lost (every losing change is
+parked)". That was not verified, and the code could not have verified it. The old guard parked a
+modern write only when legacy had the *same* version. A write made on a copy two or more versions
+stale arrived older than the legacy row, looked exactly like a redelivery, and was acknowledged and
+dropped. How many of those happened in this run is unknown: they left no trace. Fixed below.
+
+### 7a. Inbox and optimistic concurrency; crash test of the reverse lane (B13, verified 2026-12-07)
+
+The fix:
+- legacy-sync records every processed `event_id` in an inbox table, in the same transaction as
+  its effect, so a redelivery is recognised as a duplicate by id, not by version.
+- modern-app sends the `base_version` each write was made against, registered as
+  `modern.record_updated` v2 ([EVENT-CONTRACT.md](EVENT-CONTRACT.md)). legacy-sync applies an
+  event only if legacy is still at that version; anything else is parked as `write_conflict`.
+- The dead letter is sent before the transaction commits, so a crash in between duplicates it
+  instead of losing it (`tests/test_reverse_lane.py` simulates exactly that).
+
+Crash test (`python scripts/reverse_crash_test.py`, [evidence](../evidence/delivery/20261207T232159-reverse-modern-app+bridge+legacy-sync-15crash.json)):
+- **Setup:** 300 s of modern writes at 20/s, with 15 SIGKILLs in rotation on modern-app, the
+  bridge (both lanes) and legacy-sync, each down 2-7 s.
+- **Check:** every modern event in Kafka is looked up in the inbox.
+
+| | |
+|---|---|
+| modern events in Kafka | 5,246 (0 duplicate copies) |
+| processed by legacy-sync | **5,246, 0 lost** |
+| applied / parked as `write_conflict` | 5,214 / 32 |
+| reverse DLQ growth | 32 (every conflict parked, none duplicated in this run) |
+| outbox rows left unpublished | 0 |
+| drain after the load | 10.6 s |
+
+The 32 conflicts are concurrent writes made visible: legacy-app kept updating random records while
+bridge kills delayed the forward lane. The monitor's reconciliation then showed 20 records diverged
+(`conflicting_versions` 20), the records behind those parked events, waiting for a person.
+
+Not measured:
+- How many of the 32 would the old code have dropped silently? The two versions were not run on
+  the same schedule.
+- Kills of ActiveMQ and Kafka during reverse traffic.
+- A single run, so no spread.
+
+Note: `data-v1.1` was recorded before this change. With base-version checks, a re-recorded S09
+would park stale-base writes as well, so its conflict rates would be higher.
 
 | Synthetic vs live (peak up to t=600) | synthetic | live |
 |---|---|---|

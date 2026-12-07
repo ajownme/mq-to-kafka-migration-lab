@@ -41,7 +41,7 @@ flowchart LR
 | Debezium CDC | legacy DB -> Kafka topic `cdc.public.records` (one-way) | runs (verified 2026-10-30): 20,000-row snapshot + live changes |
 | modern service | consumes bridge events and CDC in batches of up to 500, one durable transaction per batch, offsets after commit; drops CDC echoes of reverse-lane writes; validates bridge events against its registered reader schema; DLQs failed events | verified, crash-tested (RESULTS 6) |
 | modern app | modern-side writer, 2 updates/s; record + event in one transaction (**transactional outbox**), relay publishes and deletes only after Kafka confirms | runs (verified 2026-12-07) |
-| legacy-sync | reverse-lane sink: applies modern events to the legacy DB with a version guard; counts write conflicts (S09); dead-letters business-rule rejections (S07) | runs (verified 2026-12-07) |
+| legacy-sync | reverse-lane sink: dedupes by `event_id` in an inbox table and applies a modern event only if legacy is still at its `base_version` (optimistic concurrency, B13); parks write conflicts (S09, stale-base writes) and business-rule rejections (S07) in the reverse DLQ | runs (verified 2026-12-07) |
 | monitor | read-only collector (read-only sessions): legacy DB stats, Debezium lag, and a reconciliation of both DBs every 10 s (`records_diverged`, `conflicting_versions`) | runs (verified 2026-10-30; reconciliation 2026-12-07) |
 | fault injector | host-side CLI + `telemetry/control.json` runtime switches | every fault has run (`make fault-smoke`); `reverse-reject` and `conflict` added for B3 |
 | recorder + dataset | telemetry JSONL -> `Snapshot`; `scripts/record_live.py`, `scripts/package_data.py` | 10 scenarios recorded live (2026-12-03), released as `data-v1`; S07/S09 added in `data-v1.1` |

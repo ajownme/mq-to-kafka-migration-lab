@@ -86,3 +86,41 @@ def reconcile(published: list[Event], topic: list[Event],
         applies_expected=sum(expected[k] for k in last_version),
         applies_actual=sum(db[k][1] for k in last_version if k in db),
         missing_applies=missing, extra_applies=extra)
+
+
+# ---- reverse lane (B13) ------------------------------------------------------------------------
+@dataclass
+class ReverseReconciliation:
+    """Every modern event in Kafka against legacy-sync's inbox, after a crash test of the lane.
+
+    The inbox holds one row per processed event_id with its first outcome (applied, conflict,
+    missing, stale, ...), written in the same transaction as the effect. An event in Kafka with no
+    inbox row never reached the legacy side: lost in the bridge's reverse lane, ActiveMQ, or
+    legacy-sync. Conflicts are parked in the reverse DLQ before their transaction commits, so the
+    DLQ must have grown by at least the number of conflicts (more if a crash duplicated one)."""
+    kafka_events: int               # distinct modern events published in the test window
+    kafka_duplicates: int           # extra copies in Kafka (relay re-published after a crash)
+    processed: int                  # distinct events with an inbox row
+    lost: int                       # in Kafka, never processed by legacy-sync
+    outcomes: dict                  # inbox outcome -> count
+    dlq_growth: int                 # reverse DLQ depth after - before
+    dlq_short: int                  # parked outcomes (conflict) the DLQ growth does not cover
+    outbox_left: int                # committed modern writes still unpublished after the drain
+
+    @property
+    def clean(self) -> bool:
+        return self.lost == 0 and self.dlq_short == 0 and self.outbox_left == 0
+
+    def to_dict(self) -> dict:
+        return asdict(self) | {"clean": self.clean}
+
+
+def reconcile_reverse(kafka_ids: list[str], inbox: dict[str, str], dlq_growth: int,
+                      outbox_left: int) -> ReverseReconciliation:
+    distinct = set(kafka_ids)
+    outcomes = Counter(inbox[i] for i in distinct if i in inbox)
+    parked = outcomes.get("conflict", 0)
+    return ReverseReconciliation(len(distinct), len(kafka_ids) - len(distinct),
+                                 sum(i in inbox for i in distinct),
+                                 sum(i not in inbox for i in distinct), dict(sorted(outcomes.items())),
+                                 dlq_growth, max(0, parked - dlq_growth), outbox_left)

@@ -37,3 +37,15 @@ def test_consumer_side_loss_and_stale_final_state():
 def test_other_producers_events_are_ignored():
     r = reconcile(PUB, PUB + [("rec-1", 9, "zz")], {"k1": (3, 3), "k2": (1, 1)})
     assert r.clean and r.kafka_copies == 4
+
+
+def test_reverse_reconciliation_counts_lost_parked_and_duplicates():
+    from migration_lab.delivery import reconcile_reverse
+    r = reconcile_reverse(["a", "b", "b", "c", "d"], {"a": "applied", "b": "conflict", "c": "applied"},
+                          dlq_growth=1, outbox_left=0)
+    assert (r.kafka_events, r.kafka_duplicates, r.processed, r.lost) == (4, 1, 3, 1)
+    assert r.outcomes == {"applied": 2, "conflict": 1} and r.dlq_short == 0 and not r.clean
+    ok = reconcile_reverse(["a", "b"], {"a": "applied", "b": "conflict"}, dlq_growth=2, outbox_left=0)
+    assert ok.clean
+    assert not reconcile_reverse(["a"], {"a": "conflict"}, dlq_growth=0, outbox_left=0).clean
+    assert not reconcile_reverse(["a"], {"a": "applied"}, dlq_growth=0, outbox_left=3).clean

@@ -36,12 +36,15 @@ moved to [ai-incident-triage-agents](https://github.com/ajownme/ai-incident-tria
       CI. Flags S06's drift and S07's root cause statically; modern-service validates at runtime
       (docs/EVENT-CONTRACT.md).
 
+- [x] **B13. Reverse-lane correctness** (2026-12-07): inbox dedupe by event_id plus optimistic
+      concurrency on `base_version` (schema v2). Fixed a silent lost update: a modern write on a
+      stale copy used to be dropped as a redelivery. Reverse-lane crash test, 15 kills: 5,246
+      events, 0 lost, 32 conflicts all parked, outbox empty (RESULTS 7a).
+
 ## Next
+- [ ] **Stale-write prevention / ownership policy.** B13 detects and parks conflicts; avoiding
+      them needs a per-record or per-field owner, or modern writes gated on forward-lane lag.
 - [ ] **Crash-test spread:** 3 runs per crash configuration (RESULTS section 6).
-- [ ] **B13. Stale-write guard.** A forward-lane backlog let the modern app write on stale records
-      and produced 161 same-version conflicts (RESULTS 7). Options: block or queue modern writes to
-      records with pending inbound changes, or move to an ownership policy per record/field.
-      Plus crash tests of the reverse lane itself (outbox relay, legacy-sync).
 - [ ] **P3. Observability.** Prometheus + Grafana for the signals the monitor emits. Include an
       end-to-end lag panel (source commit to consumer apply). S01 showed CDC lag alone hides
       incidents.
