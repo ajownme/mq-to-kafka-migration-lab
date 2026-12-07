@@ -362,6 +362,31 @@ would park stale-base writes as well, so its conflict rates would be higher.
 | S09 `reverse_dlq_depth` | 149 | 186 |
 | S09 `version_conflict_rate_per_s` | 0.55 | 0.90 |
 
+## 9. Observability: end-to-end lag next to CDC lag (P3, verified 2026-12-07)
+
+`docker compose --profile apps --profile observability up -d`, then the S01 injector with a smaller
+batch, `python -m migration_lab.injector burst --n 150000`. Values queried from Prometheus over the
+7 minutes after the injection (30 s steps):
+
+| signal | before | max | 7 min later |
+|---|---|---|---|
+| `legacy_write_rate_per_s` | 6.9 | 602 | 7.1 |
+| `cdc_source_lag_s` | 0.24 | **1.27** | 0.33 |
+| `consumer_group_lag` | 3 | **1,556** | 14 |
+| `e2e_lag_s_p95` (new) | 2.43 | **4.79** | 2.99 |
+
+The CDC lag panel says the burst barely happened; the end-to-end lag doubled, and the consumer
+backlog shows where the events waited. This is one small burst that drained within a minute. It
+shows the signal moves where CDC lag does not, not how far it moves in a real incident (the full
+S01 is 500k rows).
+
+Notes:
+- `e2e_lag_s_p95` is measured in the modern consumer after each durable batch: now minus
+  Debezium's commit timestamp for CDC rows, or the legacy app's send time for bridge events. All
+  containers share the Docker VM's clock.
+- The baseline of about 2.4 s includes the bridge (0.15 CPU) and the consumer's 1 s fetch window.
+- The signal is new in the taxonomy, so recordings before 2026-12-07 (`data-v1.1`) do not have it.
+
 ## 8. Not measured yet
 
 - **Repeat runs** of every crash test, for spread (section 6).

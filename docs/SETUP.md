@@ -40,6 +40,18 @@ the data file: `--data "@infra/debezium/legacy-connector.json"`.
 Expect on a slow disk: first start ~5 min (Postgres first-time init ~3 min). The stack noticeably
 slows the machine; stop it when not in use.
 
+## Dashboards (optional, P3)
+
+```bash
+docker compose --profile apps --profile observability up -d
+```
+Grafana: http://localhost:3000 (anonymous viewer; `admin`/`admin` to edit), with the dashboard "MQ -> Kafka
+migration lab" as home. Prometheus: http://localhost:9090. The `metrics` service serves the
+latest line of each `telemetry/*.jsonl` file as `lab_<signal>{component=...}`, the same files the
+incident recorder reads. On a slow disk Grafana's first start takes a few minutes (measured
+~4.5 min: it migrates its own database). The dashboard JSON is generated: edit
+`scripts/gen_dashboard.py`, then run it.
+
 ## Telemetry and faults
 
 Services write one JSON line every 10 s to `telemetry/<component>.jsonl`. Faults are switched at

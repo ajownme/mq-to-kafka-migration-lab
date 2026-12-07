@@ -55,6 +55,7 @@ taxonomy:
     - reverse_dlq_depth
     - version_conflict_rate_per_s
     - records_diverged            # records the two DBs disagree on (settled for 30 s)
+    - e2e_lag_s_p95               # P3: source commit -> applied in the modern DB, p95 over 10 s
   fact_keys:
     - dlq_error_class           # connection_refused | timeout | schema_validation | deserialization | business_rule
     - dlq_event_age_s

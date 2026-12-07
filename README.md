@@ -46,7 +46,7 @@ flowchart LR
 | Consumer design | batched, durable (one synchronous commit per batch, offsets after it), version-guarded upserts that absorb redelivered and re-read events, a dead-letter topic with failure class and event age, validation against a registered reader schema |
 | Capacity and backpressure | a CPU-capped bridge calibrated until it saturates realistically ([RESULTS.md](docs/RESULTS.md#2-s03-calibration-making-a-bridge-saturate-realistically-verified-2026-11-18)) |
 | Fault injection | write bursts, slow and stalled consumers, load ramps, stale DB locks, downstream outages, schema drift, reverse-lane rejections, write conflicts, all switched at runtime; SIGKILL crash tests of every component |
-| Observability | read-only collection from `pg_stat_activity`, `pg_stat_user_tables`, JMX, and service telemetry |
+| Observability | read-only collection from `pg_stat_activity`, `pg_stat_user_tables`, JMX, and service telemetry; end-to-end lag (source commit to consumer apply); Prometheus + a provisioned Grafana dashboard, generated from code, one row per on-call question ([SETUP.md](docs/SETUP.md#dashboards-optional-p3)) |
 | Operations | pinned images, health checks, restart policies, a fault smoke test, CI |
 | Event contracts | a file-based schema registry: immutable versions, FULL_TRANSITIVE compatibility and consumer-driven reader schemas checked in CI. It flags S06's drift before deploy, and S07's root cause without running anything ([EVENT-CONTRACT.md](docs/EVENT-CONTRACT.md)) |
 | Data engineering | live incidents recorded into a versioned, checksummed dataset with a written contract ([DATA-CONTRACT.md](docs/DATA-CONTRACT.md)) |
@@ -92,7 +92,7 @@ measured the gap between messages, and a lag metric that froze when the consumer
 | run it | [docs/SETUP.md](docs/SETUP.md) |
 | use the incident dataset | [docs/DATA-CONTRACT.md](docs/DATA-CONTRACT.md), release [`data-v1.1`](https://github.com/ajownme/mq-to-kafka-migration-lab/releases/tag/data-v1.1) |
 | see the event schemas and what CI checks | [docs/EVENT-CONTRACT.md](docs/EVENT-CONTRACT.md) |
-| see what's next: observability, the stale-write guard | [docs/BACKLOG.md](docs/BACKLOG.md) |
+| see what's next | [docs/BACKLOG.md](docs/BACKLOG.md) |
 
 ## Quickstart
 

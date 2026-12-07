@@ -49,6 +49,21 @@ def parse(topic: str, raw: bytes) -> tuple[str, int, str] | None:
     return body["entity_id"], int(body["version"]), body.get("origin", "legacy")
 
 
+def source_ts(topic: str, raw: bytes) -> float | None:
+    """When the change happened at the source, in epoch seconds: Debezium's commit timestamp for
+    CDC rows, the legacy app's send time (right after its commit) for bridge events. None if the
+    event does not say. Used for end-to-end lag (P3): source commit -> applied here."""
+    try:
+        body = json.loads(raw)
+    except ValueError:
+        return None
+    if topic.startswith("cdc."):
+        ms = ((body.get("payload") or body).get("source") or {}).get("ts_ms")
+        return ms / 1000 if isinstance(ms, (int, float)) else None
+    ts = body.get("ts")
+    return float(ts) if isinstance(ts, (int, float)) else None
+
+
 def connect_db(dsn: str):
     """Connect, waiting out a restarting database ("the database system is starting up").
     The server runs synchronous_commit=off (fsync took ~565 ms on the dev disk), but this
@@ -150,6 +165,7 @@ def main() -> None:
     c.subscribe(TOPICS)
     dlq = Producer({"bootstrap.servers": env("KAFKA_BOOTSTRAP")})
     times: list[float] = []
+    e2e: list[float] = []                 # source commit -> durable here, seconds (P3)
     errors = processed = echoes = 0
     last_emit = time.time()
     paused = False
@@ -186,6 +202,9 @@ def main() -> None:
                     reconnect, before_each=functools.partial(time.sleep, ctl["extra_latency_ms"] / 1000))
                 times.extend(ms)
                 failed += [(todo[i][0], error_class(e)) for i, e in errs.items()]
+                now = time.time()                 # after the batch commit
+                e2e += [now - ts for i, (m, _) in enumerate(todo)
+                        if i not in errs and (ts := source_ts(m.topic(), m.value())) is not None]
             if failed:
                 errors += len(failed)
                 dlq_error_class = failed[-1][1]
@@ -203,8 +222,10 @@ def main() -> None:
             tel.emit(facts=facts,
                      consumer_group_lag=consumer_lag(c), consumer_process_ms_p95=p95(times),
                      consumer_error_rate_per_s=errors / elapsed,
-                     consumer_throughput_per_s=processed / elapsed, dlq_depth=dlq_depth(c))
+                     consumer_throughput_per_s=processed / elapsed, dlq_depth=dlq_depth(c),
+                     e2e_lag_s_p95=p95(e2e) if e2e else None)
             times.clear()
+            e2e.clear()
             errors = processed = 0
             last_emit = time.time()
 

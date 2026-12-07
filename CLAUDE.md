@@ -46,4 +46,5 @@ make, see `docs/SETUP.md`.
 - New signal or fact: add it to the taxonomy first (`test_scenarios.py` enforces this).
 
 ## Current focus
-`docs/BACKLOG.md`: P3 observability, crash-test spread, stale-write prevention.
+`docs/BACKLOG.md`: crash-test spread, stale-write prevention, repeat live runs. Dashboards:
+`--profile observability` (edit `scripts/gen_dashboard.py`, never the generated JSON).

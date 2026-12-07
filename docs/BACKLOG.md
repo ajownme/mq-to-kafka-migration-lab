@@ -41,13 +41,15 @@ moved to [ai-incident-triage-agents](https://github.com/ajownme/ai-incident-tria
       stale copy used to be dropped as a redelivery. Reverse-lane crash test, 15 kills: 5,246
       events, 0 lost, 32 conflicts all parked, outbox empty (RESULTS 7a).
 
+- [x] **P3. Observability** (2026-12-07): `e2e_lag_s_p95` (source commit -> modern DB), a
+      read-only exporter over the telemetry files, Prometheus and a generated Grafana dashboard
+      (`--profile observability`). A 150k-row burst: CDC lag max 1.3 s, end-to-end p95 2.4 -> 4.8 s
+      (RESULTS 9).
+
 ## Next
 - [ ] **Stale-write prevention / ownership policy.** B13 detects and parks conflicts; avoiding
       them needs a per-record or per-field owner, or modern writes gated on forward-lane lag.
 - [ ] **Crash-test spread:** 3 runs per crash configuration (RESULTS section 6).
-- [ ] **P3. Observability.** Prometheus + Grafana for the signals the monitor emits. Include an
-      end-to-end lag panel (source commit to consumer apply). S01 showed CDC lag alone hides
-      incidents.
 - [ ] **P4. Resolve the S04 lock-wait magnitude** (live p95 451 s against a 5 s lock timeout;
       docs/RESULTS.md section 1): check which sessions the monitor counts.
 - [ ] **Repeat live runs** (3x per scenario) for spread, then release `data-v1.1`.
