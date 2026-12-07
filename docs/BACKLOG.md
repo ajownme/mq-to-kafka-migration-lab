@@ -20,6 +20,10 @@ moved to [ai-incident-triage-agents](https://github.com/ajownme/ai-incident-tria
       with non-persistent STOMP sends, and 0 with `persistent:true`. Also: offsets stored after the
       DB write, and an idempotent bridge producer. Kafka needs 47-66 s to serve again after a
       SIGKILL on this disk.
+- [x] **B3. Reverse lane** (2026-12-07): modern app with a transactional outbox, bridge reverse
+      lane (offset commit after broker receipt), legacy-sync with a version guard, write-conflict
+      parking and a reverse DLQ, echo guards on every hop, read-only reconciliation of both DBs.
+      S07 and S09 recorded live; released in `data-v1.1`.
 - [x] **P1c. Modern-DB crash** (2026-12-07): before the fix, the consumer never reconnected and
       dead-lettered 80% of events. Now it reconnects and retries: 0 dead letters, 0 wrong final
       versions, but 157 applies lost to `synchronous_commit=off` (P1d).
@@ -29,9 +33,10 @@ moved to [ai-incident-triage-agents](https://github.com/ajownme/ai-incident-tria
 
 ## Next
 - [ ] **Crash-test spread:** 3 runs per crash configuration (RESULTS section 6).
-- [ ] **B3. Reverse lane (modern -> legacy)** through the bridge, plus S07 (reverse-lane failure)
-      and S09 (write conflict from near-simultaneous updates on both sides). Add a reconciliation
-      check that both databases agree. This is the core of running two systems side by side.
+- [ ] **B13. Stale-write guard.** A forward-lane backlog let the modern app write on stale records
+      and produced 161 same-version conflicts (RESULTS 7). Options: block or queue modern writes to
+      records with pending inbound changes, or move to an ownership policy per record/field.
+      Plus crash tests of the reverse lane itself (outbox relay, legacy-sync).
 - [ ] **P2. Schema contract.** Versioned event schemas (JSON Schema or Avro) with a compatibility
       check in CI. S06 (schema drift) then becomes a contract violation the pipeline can catch.
 - [ ] **P3. Observability.** Prometheus + Grafana for the signals the monitor emits. Include an

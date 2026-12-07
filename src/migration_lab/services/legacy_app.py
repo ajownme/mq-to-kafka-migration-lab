@@ -21,9 +21,10 @@ def main() -> None:
     next_t = time.monotonic()
     while True:
         rate = read_control().get("events_per_s") or base_rate
-        entity = f"rec-{random.randint(1, 20000)}"
+        # S09: conflict_keys concentrates updates on a few records, as the modern app does too
+        entity = f"rec-{random.randint(1, read_control().get('conflict_keys') or 20000)}"
         try:
-            row = db.execute("UPDATE records SET version = version + 1, updated_at = now() "
+            row = db.execute("UPDATE records SET version = version + 1, origin = 'legacy', updated_at = now() "
                              "WHERE entity_id = %s RETURNING version", (entity,)).fetchone()
         except psycopg.errors.LockNotAvailable:
             print(f"lock timeout on {entity}, skipped")

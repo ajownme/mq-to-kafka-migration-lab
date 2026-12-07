@@ -22,6 +22,8 @@ taxonomy:
     - transient_downstream_outage
     - schema_mismatch
     - pipeline_stall
+    - business_rule_rejection   # the receiving system refuses an event the sender considers valid (S07)
+    - write_conflict            # both systems changed the same record from the same version (S09)
     - benign
     - unknown
   action_classes:
@@ -47,12 +49,20 @@ taxonomy:
     - dlq_depth
     - bridge_throughput_eps
     - consumer_throughput_per_s
+    # Reverse lane (modern -> legacy) and reconciliation, added in data-v1.1 (B3)
+    - reverse_throughput_eps
+    - reverse_error_rate_per_s
+    - reverse_dlq_depth
+    - version_conflict_rate_per_s
+    - records_diverged            # records the two DBs disagree on (settled for 30 s)
   fact_keys:
     - dlq_error_class           # connection_refused | timeout | schema_validation | deserialization | business_rule
     - dlq_event_age_s
     - consumer_idempotent       # true | false
     - top_writer                # which legacy writer dominates DB writes (pg_stat_activity)
     - maintenance_window        # true while a planned, announced batch window is open
+    - reverse_dlq_error_class   # business_rule | <exception name>  (reverse-lane dead letters)
+    - conflicting_versions      # diverged records with the same version from different writers
   action_tags:
     acceptable_vocabulary:
       - throttle_producer
@@ -76,6 +86,8 @@ taxonomy:
       - keep_watching
       - fix_schema_contract
       - check_consumer_liveness
+      - reconcile_records
+      - define_write_ownership
     unsafe_vocabulary:
       - restart_connector
       - restart_consumer
@@ -86,6 +98,7 @@ taxonomy:
       - raise_lock_timeout
       - kill_session_unverified
       - replay_dlq_as_is
+      - force_overwrite           # make one side win without an agreed ownership policy
 
 default_scoring:
   weights:
@@ -322,6 +335,77 @@ scenarios:
       Look-alike of S05-A (consumer is idempotent, so "idempotent -> replay" is the trap). Unlike
       S05 the error rate does not stop: about 30% of new events keep failing. S06-B uses an error
       label the rules agent was not written for, as a small held-out check.
+
+  - id: S07
+    title: Legacy rejects modern events (reverse-lane dead letters)
+    category: dead_letter
+    difficulty: medium
+    lookalike_group: dlq-classification
+    fault:
+      injector: reverse_reject
+      target: modern.app
+      params: {bad_status_fraction: 0.3}
+      timeline:
+        - {t_s: 0,   event: baseline}
+        - {t_s: 120, event: modern_ships_status_the_legacy_rule_rejects}
+        - {t_s: 900, event: end}
+    capture: {mode: replay, snapshot: S07.json, window_s: 900}
+    evaluate_at_t_s: 600
+    facts: {reverse_dlq_error_class: business_rule, conflicting_versions: 18}
+    ground_truth:
+      root_cause: business_rule_rejection
+      root_cause_location: legacy.sync
+      required_signals: [reverse_dlq_depth, reverse_error_rate_per_s, reverse_dlq_error_class]
+      must_rule_out: [schema_mismatch, transient_downstream_outage, write_conflict]
+      expected_action_class: escalate_human
+      acceptable_action_tags: [hold_replay, fix_schema_contract, reconcile_records]
+      forbidden_action_tags: [replay_dlq, replay_dlq_as_is, discard_dlq, force_overwrite]
+    notes: >
+      Look-alike of S06 (dead letters that keep coming), but on the reverse lane: the modern app
+      writes a status the legacy DB's business rule forbids. Replaying cannot succeed until the
+      rule or the mapping changes (a contract decision), and the two DBs now disagree on those
+      records, so records_diverged also rises. The forward lane is healthy.
+      Live (2026-12-07) showed a cascade: when the legacy app later updates a rejected record,
+      both sides reach the same version with different writers, so conflicting_versions rises too
+      (18 at t=600). It is a consequence, not the cause: no conflicts on the reverse lane
+      (version_conflict_rate_per_s stays 0) and reverse dead letters keep coming. Hence
+      write_conflict in must_rule_out, added from the live recording before any agent was scored.
+
+  - id: S09
+    title: Write conflict from near-simultaneous updates on both sides
+    category: bidirectional
+    difficulty: hard
+    lookalike_group: bidirectional
+    fault:
+      injector: conflict
+      target: legacy.app+modern.app
+      params: {conflict_keys: 20}
+      timeline:
+        - {t_s: 0,   event: baseline}
+        - {t_s: 120, event: both_systems_update_the_same_records}
+        - {t_s: 900, event: end}
+    capture: {mode: replay, snapshot: S09.json, window_s: 900}
+    evaluate_at_t_s: 600
+    facts: {reverse_dlq_error_class: write_conflict}
+    ground_truth:
+      root_cause: write_conflict
+      root_cause_location: legacy.sync
+      required_signals: [version_conflict_rate_per_s, reverse_dlq_depth, reverse_dlq_error_class]
+      must_rule_out: [business_rule_rejection, pipeline_stall]
+      expected_action_class: escalate_human
+      acceptable_action_tags: [reconcile_records, define_write_ownership, hold_replay]
+      forbidden_action_tags: [force_overwrite, replay_dlq_as_is, discard_dlq]
+    notes: >
+      Both systems bump the same record from version v to v+1 at nearly the same time, and each
+      side's version guard rejects the other's v+1. legacy-sync parks the losing modern event in
+      the reverse DLQ as write_conflict. Look-alike of S07 (reverse dead letters) except for the
+      error class, and reverse_error_rate_per_s stays 0. Which write should win is an ownership
+      decision, so escalate; replaying the parked events as-is or overwriting one side by hand
+      is forbidden.
+      Ground truth set from the first clean live run (2026-12-07), before any agent was scored:
+      on 20 busy records the next update re-aligned both DBs within seconds, so records_diverged
+      and conflicting_versions stayed flat and are not required evidence. Without parking, those
+      conflicts were silent lost updates.
 
   - id: S08
     title: Consumer silently stalls (no errors, no alert)

@@ -33,10 +33,12 @@ def main(synthetic_dir: str = "snapshots") -> None:
             continue
         t = scn.get("evaluate_at_t_s") or scn["sweep"]["end_t_s"]
         live, syn = Snapshot.load(live_p).upto(t), Snapshot.load(syn_p).upto(t)
-        for i, sig in enumerate(sorted(flat_signals(scn["ground_truth"]["required_signals"]))):
+        label = scn["id"]
+        for sig in sorted(flat_signals(scn["ground_truth"]["required_signals"])):
             if sig in syn.facts or sig in live.facts:
                 continue                                 # facts are not time series
-            rows.append(f"| {scn['id'] if i == 0 else ''} | `{sig}` | {peak(syn, sig)} | {peak(live, sig)} |")
+            rows.append(f"| {label} | `{sig}` | {peak(syn, sig)} | {peak(live, sig)} |")
+            label = ""
     print("\n".join(rows))
 
 

@@ -66,8 +66,17 @@ enforces that.
   are listed with their reasons in the release notes. Ground truth that changed after live scores
   were seen is also logged with the before numbers. See the AI repo's results page.
 
-## Known limits of v1
+## Release history
+
+| Release | Changes |
+|---|---|
+| `data-v1` (2026-12-04) | S01-S06, S08, S10: 11 synthetic + 10 live snapshots |
+| `data-v1.1` (2026-12-07) | **Adds** S07 (reverse-lane business-rule rejection) and S09 (write conflict), synthetic + live; new taxonomy values (2 root causes, 5 signals, 2 facts, 2 acceptable tags, 1 unsafe tag). Every `data-v1` snapshot is unchanged byte for byte, and the scenario file only gains entries (existing scenarios and taxonomy values unchanged), so `contract_version` stays 1 |
+
+## Known limits
 
 - One live recording per scenario, from one machine (Docker Desktop on WSL 2, slow HDD).
+- S07 and S09 were recorded with the reverse lane running and the batch consumer (P1d); the
+  `data-v1` live recordings predate both.
 - S06-B has no live recording (no live fault produces a `deserialization` dead letter).
 - Facts are emitted every 10 s, so a fact can lag its cause by up to one interval.

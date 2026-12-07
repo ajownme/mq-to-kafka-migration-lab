@@ -7,8 +7,13 @@ Samples pg_stat_activity every second and emits 10 s aggregates:
   db_blocking_session_age_s   max transaction age of any session that blocked another; 0 if none
   db_blocking_session_idle_s  max time that blocker sat idle in its transaction; 0 if none
   cdc_source_lag_s            Debezium MilliSecondsBehindSource / 1000, read via Jolokia
-and the fact top_writer: the application_name seen running write statements most often over the
-last 300 s (sampled, so it measures time spent writing, not row counts).
+  records_diverged            reconciliation (B3): records whose version or last writer differs
+                              between the legacy and the modern DB, counting only records neither
+                              side changed in the last 30 s (so in-flight events are not counted)
+and the facts top_writer (the application_name seen running write statements most often over the
+last 300 s; sampled, so it measures time spent writing, not row counts) and conflicting_versions
+(of the diverged records, how many have the SAME version written by different systems: a write
+conflict, S09, which no version guard can resolve).
 
 It only reads statistics views. It is not an agent: agents only ever see Snapshots."""
 from __future__ import annotations
@@ -37,6 +42,24 @@ CDC_LAG_MBEAN = ("debezium.postgres:type=connector-metrics,context=streaming,ser
                  "/MilliSecondsBehindSource")
 WRITE_STMT = re.compile(r"^\s*(update|insert|delete)\b", re.IGNORECASE)
 TOP_WRITER_WINDOW_S = 300
+RECONCILE_SQL = ("SELECT entity_id, version, origin, extract(epoch FROM now() - updated_at) AS age_s "
+                 "FROM records")
+SETTLE_S = 30
+READ_ONLY = "-c default_transaction_read_only=on"     # the monitor never writes, by construction
+
+
+def reconcile(legacy: list[tuple], modern: list[tuple], settle_s: float = SETTLE_S) -> tuple[int, int]:
+    """(records_diverged, conflicting_versions) from (entity_id, version, origin, age_s) rows.
+    Records missing on the modern side count as diverged once settled on the legacy side."""
+    mod = {e: (v, o, a) for e, v, o, a in modern}
+    diverged = conflicts = 0
+    for e, v, o, a in legacy:
+        mv, mo, ma = mod.get(e, (None, None, settle_s))
+        if a < settle_s or ma < settle_s or (mv, mo) == (v, o):
+            continue
+        diverged += 1
+        conflicts += mv == v and mo != o
+    return diverged, conflicts
 
 
 def summarize_locks(samples: list[list[dict]]) -> dict:
@@ -92,7 +115,11 @@ def main() -> None:
     tel = Telemetry(env("TELEMETRY_PATH", "/telemetry/monitor.jsonl"), "monitor")
     jolokia = env("CONNECT_JOLOKIA", "http://connect:8778/jolokia")
     db = psycopg.connect(env("LEGACY_DSN"), autocommit=True, application_name="monitor",
-                         row_factory=dict_row)
+                         row_factory=dict_row, options=READ_ONLY)
+    modern = psycopg.connect(env("MODERN_DSN"), autocommit=True, application_name="monitor",
+                             options=READ_ONLY)
+    legacy_plain = psycopg.connect(env("LEGACY_DSN"), autocommit=True, application_name="monitor",
+                                   options=READ_ONLY)
     seen: deque = deque()
     prev_writes, prev_t = db.execute(WRITES_SQL).fetchone()["writes"], time.time()
     while True:
@@ -104,7 +131,10 @@ def main() -> None:
             seen.extend((now, name) for name in writers(rows))
             time.sleep(1)
         writes, t = db.execute(WRITES_SQL).fetchone()["writes"], time.time()
-        tel.emit(facts={"top_writer": top_writer(seen, t)},
+        diverged, conflicts = reconcile(legacy_plain.execute(RECONCILE_SQL).fetchall(),
+                                        modern.execute(RECONCILE_SQL).fetchall())
+        tel.emit(facts={"top_writer": top_writer(seen, t), "conflicting_versions": conflicts},
+                 records_diverged=diverged,
                  legacy_write_rate_per_s=(writes - prev_writes) / (t - prev_t),
                  cdc_source_lag_s=cdc_source_lag_s(jolokia), **summarize_locks(samples))
         prev_writes, prev_t = writes, t

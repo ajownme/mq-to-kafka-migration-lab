@@ -257,8 +257,70 @@ Live recordings in `data-v1` were made with the earlier one-event-at-a-time cons
   order. With more partitions it holds because the bridge keys by `entity_id`.
 - **Spread.** One run per configuration.
 
-## 7. Not measured yet
+## 7. Two systems side by side: the reverse lane (B3, verified 2026-12-07)
+
+The modern app writes 2 updates/s to the modern DB through a transactional outbox. The bridge carries
+them to ActiveMQ, and legacy-sync applies them to the legacy DB. The read-only monitor reconciles
+both DBs every 10 s (`records_diverged`, `conflicting_versions`; only records settled for 30 s).
+
+**Normal operation.** On a fresh stack, after the 20,000-row CDC snapshot, 386 modern updates had
+reached the legacy DB within a few minutes of startup. The outbox was empty, `reverse_throughput_eps` was ~2.0, and the
+reconciliation reported **0 diverged records and 0 conflicts**. No service restarted.
+
+**S07 and S09 live** (`python scripts/record_live.py S07 S09`; peaks via `scripts/compare_live.py`):
+
+| At t=600 s (evaluation time) | S07: legacy rule rejects modern events | S09: both sides update the same 20 records |
+|---|---|---|
+| `reverse_error_rate_per_s` (rejections) | 0.5-1.1 | **0** |
+| `version_conflict_rate_per_s` | **0** | 0.1-0.9 |
+| `reverse_dlq_depth` | 283 | 186 |
+| `reverse_dlq_error_class` | `business_rule` | `write_conflict` |
+| `records_diverged` | 242 (395 at t=900) | 1, flat (lab artifact, below) |
+| `conflicting_versions` | 18 (117 at t=900) | 0 |
+| forward lane (`dlq_depth`, `consumer_error_rate_per_s`) | 0, 0 | 0, 0 |
+
+- **Rejections cascade into conflicts.** In S07, a rejected record stays one version behind in
+  legacy. When the legacy app later updates it, both DBs hold the same version from different
+  writers, so the reconciliation counts a conflict (18 at t=600, 117 at t=900) even though nothing
+  collided on the reverse lane. The synthetic S07 was calibrated to this, and `write_conflict` was
+  added to S07's `must_rule_out`, before any agent was scored.
+- **A conflict that heals is a lost update.** The first clean S09 run, before conflicts were
+  parked, showed legacy-sync detecting 0.2-0.5 conflicts/s while the reconciliation stayed flat
+  (`records_diverged` 1, `conflicting_versions` 0). On 20 busy records the next update re-aligned
+  both DBs on version within seconds, and the losing modern change was simply gone. A comparison on
+  version and last writer cannot see that. legacy-sync now parks every conflicting event in the
+  reverse DLQ as `write_conflict`, so the losing change is kept for a person to resolve. That
+  recording was replaced by the one above (numbers from its console output, file not kept).
+- **Lab artifact in S09:** `records_diverged` reads 1 throughout. The lab reset re-synced the DBs
+  while one modern update was still in flight. The reset now stops the modern app, waits for the
+  lane to drain, and skips records with pending outbox events; afterwards the reconciliation read 0.
+
+**Lag turns into write conflicts** (`python scripts/delivery_test.py --persistent` with the
+reverse lane running, [evidence](../evidence/delivery/20261207T223633-idem-bridge+modern-service-20crash.json)).
+The forward guarantees held: 59,998 events, 0 lost, 0 applied twice. But afterwards the
+reconciliation showed **161 records diverged, all same-version conflicts**, and legacy-sync had
+parked 175 events as `write_conflict` (0 in normal operation). From the telemetry timeline, an
+inference that was not traced event by event:
+- At t=176 s the scheduled batch job rewrote 5,000 legacy rows (`legacy_write_rate_per_s` 499).
+- The modern consumer was ~46,700 events behind at t=302 (crash test load plus that batch), so the
+  modern DB was stale on those rows for minutes.
+- The modern app kept writing at 2/s, from those stale versions, so its writes reused version
+  numbers the legacy side had already used. The conflicts surfaced when the reverse lane flushed
+  (166 between t=302 and t=322).
+
+Nothing was lost (every losing change is parked), but the two DBs disagreed on 161 records.
+A forward-lane backlog is not only stale reads on the modern side; with two writers it becomes
+conflicting writes. Backlog: guard modern writes on records with pending inbound changes.
+
+| Synthetic vs live (peak up to t=600) | synthetic | live |
+|---|---|---|
+| S07 `reverse_dlq_depth` | 308 | 283 |
+| S07 `reverse_error_rate_per_s` | 0.91 | 1.10 |
+| S09 `reverse_dlq_depth` | 149 | 186 |
+| S09 `version_conflict_rate_per_s` | 0.55 | 0.90 |
+
+## 8. Not measured yet
 
 - **Repeat runs** of every crash test, for spread (section 6).
 - **Repeat live runs.** One recording per scenario, so there is no spread.
-- **The reverse lane** (modern -> legacy) and its scenarios S07/S09.
+- **Crash tests of the reverse lane itself** (outbox relay, legacy-sync) with per-event reconciliation.

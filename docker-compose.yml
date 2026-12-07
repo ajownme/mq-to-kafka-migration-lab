@@ -130,6 +130,24 @@ services:
     environment: {<<: *app-env, IDEMPOTENT: "${MODERN_IDEMPOTENT:-true}",   # false for live S05-B
                   TELEMETRY_PATH: /telemetry/modern.jsonl}
 
+  modern-app:  # B3: modern-side writer; record + event in one transaction (outbox), relayed to Kafka
+    build: .
+    profiles: ["apps"]
+    command: python -m migration_lab.services.modern_app
+    depends_on: *app-deps
+    restart: on-failure
+    volumes: ["./telemetry:/telemetry"]     # reads control.json (injector reverse-reject, conflict)
+    environment: {<<: *app-env, MODERN_EVENTS_PER_S: "2"}
+
+  legacy-sync: # B3: reverse-lane sink, applies modern events to the legacy DB
+    build: .
+    profiles: ["apps"]
+    command: python -m migration_lab.services.legacy_sync
+    depends_on: *app-deps
+    restart: on-failure
+    volumes: ["./telemetry:/telemetry"]
+    environment: {<<: *app-env, TELEMETRY_PATH: /telemetry/legacy_sync.jsonl}
+
   monitor:     # read-only collector: legacy DB stats + Debezium lag -> telemetry (not an agent)
     build: .
     profiles: ["apps"]

@@ -16,7 +16,7 @@ def run_once(db, rows: int, chunk: int = 1000, duration_s: float = 0.0) -> None:
     pause = duration_s / max(1, rows // chunk)
     for start in range(0, rows, chunk):
         t0, lo = time.time(), start % n
-        db.execute("UPDATE records SET version = version + 1, updated_at = now() "
+        db.execute("UPDATE records SET version = version + 1, origin = 'legacy', updated_at = now() "
                    "WHERE id > %s AND id <= %s", (lo, lo + chunk))
         db.commit()
         time.sleep(max(0.0, pause - (time.time() - t0)))

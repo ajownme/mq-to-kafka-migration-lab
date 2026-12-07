@@ -79,3 +79,21 @@ def p95(values: list[float]) -> float:
         return 0.0
     s = sorted(values)
     return s[min(len(s) - 1, int(0.95 * len(s)))]
+
+
+def mq_queue_size(queue: str) -> float | None:
+    """ActiveMQ queue depth over Jolokia; None if the broker is unreachable (never raises)."""
+    import base64
+    import urllib.request
+    url = (f"http://{env('MQ_HOST')}:8161/api/jolokia/read/org.apache.activemq:type=Broker,"
+           f"brokerName=localhost,destinationType=Queue,destinationName={queue}/QueueSize")
+    req = urllib.request.Request(url)
+    req.add_header("Authorization", "Basic " + base64.b64encode(
+        f"{env('MQ_USER')}:{env('MQ_PASS')}".encode()).decode())
+    req.add_header("Origin", "http://localhost")
+    try:
+        with urllib.request.urlopen(req, timeout=2) as r:
+            value = json.load(r).get("value")
+    except Exception:  # noqa: BLE001  metrics probe must never crash a service
+        return None
+    return float(value) if isinstance(value, (int, float)) else 0.0   # not created yet: empty

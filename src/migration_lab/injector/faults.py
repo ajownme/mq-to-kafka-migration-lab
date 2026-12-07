@@ -54,6 +54,40 @@ def schema_drift(fraction: float = 0.3) -> None:                          # S06
     set_control(bad_fraction=fraction)
 
 
+def reverse_reject(fraction: float = 0.3) -> None:                       # S07
+    """A share of modern-app updates sets a status the legacy business rule forbids; legacy-sync
+    dead-letters them on the reverse lane until `clear`."""
+    set_control(bad_status_fraction=fraction)
+
+
+def conflict(keys: int = 20) -> None:                                      # S09
+    """The legacy app and the modern app both concentrate their updates on rec-1..rec-<keys>, so
+    the two systems update the same records at nearly the same time, until `clear`."""
+    set_control(conflict_keys=keys)
+
+
+def resync() -> int:
+    """Lab reset, not a fault and not something an agent may do: make every modern record match
+    the legacy one (version, last writer), so one scenario's divergence (S07, S09) does not leak
+    into the next recording. Run it with the modern app stopped and the reverse lane drained
+    (record_live.py does). Returns the number of records changed."""
+    import psycopg
+    modern_dsn = os.environ.get("MODERN_DSN_HOST", "postgresql://modern:modern@localhost:5434/modern")
+    with psycopg.connect(LEGACY_DSN) as leg, psycopg.connect(modern_dsn) as mod:
+        rows = leg.execute("SELECT entity_id, version, origin FROM records").fetchall()
+        with mod.cursor() as cur:
+            cur.execute("CREATE TEMP TABLE src (entity_id TEXT, version INT, origin TEXT)")
+            with cur.copy("COPY src FROM STDIN") as cp:
+                for r in rows:
+                    cp.write_row(r)
+            cur.execute("UPDATE records m SET version = s.version, origin = s.origin, updated_at = now() "
+                        "FROM src s WHERE m.entity_id = s.entity_id "
+                        "AND (m.version, m.origin) IS DISTINCT FROM (s.version, s.origin) "
+                        # a pending outbox event will still reach legacy and converge on its own
+                        "AND NOT EXISTS (SELECT 1 FROM outbox o WHERE o.event->>'entity_id' = m.entity_id)")
+            return cur.rowcount
+
+
 def stall() -> None:                                                       # S08
     """The modern consumer stops fetching but stays in its group: no errors, lag grows."""
     set_control(stall=True)

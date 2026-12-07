@@ -1,33 +1,25 @@
-"""mq-kafka-bridge: ActiveMQ (STOMP) -> Kafka. Fixed capacity on purpose (compose sets cpu/mem).
-v0 = legacy->modern lane only. The modern->legacy lane is backlog item B3.
-Echo guard: events whose origin is "modern" are dropped (UNVERIFIED: no modern-origin events yet)."""
-import base64
+"""mq-kafka-bridge, both lanes. Fixed capacity on purpose (compose sets cpu/mem).
+
+Forward lane: ActiveMQ `legacy.events` -> Kafka `legacy.events.v1`. The MQ message is acked only
+after Kafka confirmed the write (at-least-once).
+Reverse lane (B3): Kafka `modern.events.v1` -> ActiveMQ `modern.events`, sent persistent. The Kafka
+offset is committed only after the broker's receipt for the batch (at-least-once).
+Echo guard on both lanes: each lane only carries events that originated on its own side."""
 import json
 import time
 import traceback
-import urllib.request
 
 import stomp
-from confluent_kafka import Producer
+from confluent_kafka import Consumer, Producer
 
 from ..telemetry.emitter import Telemetry
-from .common import cpu_throttle_ratio, ensure_topics, env, p95
+from .common import cpu_throttle_ratio, ensure_topics, env, mq_queue_size, p95
 
 TOPIC = "legacy.events.v1"
-JOLOKIA = ("http://{host}:8161/api/jolokia/read/org.apache.activemq:type=Broker,brokerName=localhost,"
-           "destinationType=Queue,destinationName=legacy.events/QueueSize")
-
-
+REVERSE_TOPIC = "modern.events.v1"
+REVERSE_QUEUE = "/queue/modern.events"
 def queue_depth() -> float | None:
-    req = urllib.request.Request(JOLOKIA.format(host=env("MQ_HOST")))
-    req.add_header("Authorization", "Basic " + base64.b64encode(
-        f"{env('MQ_USER')}:{env('MQ_PASS')}".encode()).decode())
-    req.add_header("Origin", "http://localhost")
-    try:
-        with urllib.request.urlopen(req, timeout=2) as r:
-            return float(json.load(r)["value"])
-    except Exception:  # noqa: BLE001  metrics probe must never crash the bridge
-        return None
+    return mq_queue_size("legacy.events")
 
 
 class Bridge(stomp.ConnectionListener):
@@ -36,6 +28,10 @@ class Bridge(stomp.ConnectionListener):
         self.latencies: list[float] = []
         self.sent = self.dropped = 0
         self.failed = False
+        self.receipts: set[str] = set()
+
+    def on_receipt(self, frame):
+        self.receipts.add(frame.headers["receipt-id"])
 
     def on_message(self, frame):
         try:
@@ -65,9 +61,45 @@ class Bridge(stomp.ConnectionListener):
         self.producer.poll(0)
 
 
+class ReverseLane:
+    """Kafka -> ActiveMQ. Sends a batch, asks for a receipt on its last frame (STOMP frames on one
+    connection are processed in order), and commits the Kafka offsets only after that receipt."""
+
+    def __init__(self, conn, consumer, bridge, receipt_timeout_s: float = 10.0):
+        self.conn, self.consumer, self.bridge = conn, consumer, bridge
+        self.timeout = receipt_timeout_s
+        self.sent = self.dropped = self.n = 0
+
+    def step(self, timeout: float = 0.05) -> int:
+        msgs = [m for m in self.consumer.consume(100, timeout) if not m.error()]
+        if not msgs:
+            return 0
+        out = []
+        for m in msgs:
+            if json.loads(m.value()).get("origin") != "modern":    # echo guard
+                self.dropped += 1
+            else:
+                out.append(m)
+        if out:
+            self.n += 1
+            rid = f"rev-{self.n}"
+            for i, m in enumerate(out):
+                headers = {"persistent": "true"} | ({"receipt": rid} if i == len(out) - 1 else {})
+                self.conn.send(destination=REVERSE_QUEUE, body=m.value().decode(), headers=headers)
+            deadline = time.time() + self.timeout
+            while rid not in self.bridge.receipts:
+                if time.time() > deadline:
+                    raise SystemExit("bridge: no broker receipt for the reverse batch, exiting")
+                time.sleep(0.01)
+            self.bridge.receipts.discard(rid)
+            self.sent += len(out)
+        self.consumer.commit(asynchronous=False)
+        return len(out)
+
+
 def main() -> None:
     tel = Telemetry(env("TELEMETRY_PATH", "/telemetry/bridge.jsonl"), "bridge")
-    ensure_topics(env("KAFKA_BOOTSTRAP"), TOPIC)
+    ensure_topics(env("KAFKA_BOOTSTRAP"), TOPIC, REVERSE_TOPIC)
     # Idempotent producer: librdkafka's internal retries after a broker error cannot duplicate
     # or reorder messages within a partition.
     producer = Producer({"bootstrap.servers": env("KAFKA_BOOTSTRAP"), "enable.idempotence": True})
@@ -77,6 +109,10 @@ def main() -> None:
     conn.connect(env("MQ_USER"), env("MQ_PASS"), wait=True)
     conn.subscribe("/queue/legacy.events", id="1", ack="client-individual",
                    headers={"activemq.prefetchSize": "200"})
+    reverse = ReverseLane(conn, Consumer({"bootstrap.servers": env("KAFKA_BOOTSTRAP"),
+                                          "group.id": "bridge-reverse", "auto.offset.reset": "earliest",
+                                          "enable.auto.commit": False}), bridge)
+    reverse.consumer.subscribe([REVERSE_TOPIC])
     while True:
         # Exit rather than idle as a zombie: the restart policy reconnects, and ActiveMQ
         # redelivers the unacked messages (at-least-once; the modern consumer is idempotent).
@@ -84,7 +120,8 @@ def main() -> None:
             raise SystemExit("bridge: forwarding failed or STOMP disconnected, exiting")
         started, sent0 = time.time(), bridge.sent
         while time.time() < started + 10:   # serve delivery callbacks promptly, otherwise the
-            producer.poll(0.1)              # send latency includes the idle gap until the next message
+            producer.poll(0.05)             # send latency includes the idle gap until the next message
+            reverse.step(0.05)
         tel.emit(queue_depth=queue_depth(), bridge_cpu_throttle_ratio=cpu_throttle_ratio(),
                  bridge_send_latency_ms_p95=p95(bridge.latencies),
                  bridge_throughput_eps=(bridge.sent - sent0) / (time.time() - started))

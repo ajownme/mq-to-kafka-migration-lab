@@ -110,3 +110,26 @@ Detail: [RESULTS.md section 6](RESULTS.md#6-delivery-guarantees-under-crashes-ve
   ~55 s, faster than Kafka recovers, so Kafka was down for most of the run and 74% of events were
   lost. Kafka's own logs showed it never reached "started" between kills. The test now waits until
   each broker serves again. The bad run is kept in `evidence/delivery/invalid/`, out of the results.
+
+## 6. Running both systems: the dangerous failures are the quiet ones
+
+Detail: [RESULTS.md section 7](RESULTS.md#7-two-systems-side-by-side-the-reverse-lane-b3-verified-2026-12-07).
+
+- **A write conflict produces no error anywhere.** Both systems bump a record from v to v+1, each
+  version guard drops the other's update, and every lane reports healthy throughput. Only the
+  sink that sees the equal version can tell, so legacy-sync counts and parks conflicts.
+- **Reconciliation by version misses lost updates.** On busy records the next write re-aligned
+  both DBs within seconds, so comparing version and last writer showed nothing while modern
+  changes were being lost. Parking the losing event is what preserves it; reconciliation catches
+  the slower cases (S07).
+- **Lag becomes conflicts.** During a crash test the forward lane fell ~46,700 events behind just
+  as the batch job rewrote 5,000 legacy rows. The modern app kept writing on its stale copies, and
+  161 records ended in same-version conflicts. With one writer, lag means stale reads; with two,
+  it means lost or conflicting writes.
+- **One failure mode turns into another.** Rejected reverse-lane events later looked like
+  conflicts, once the legacy side updated the same records. Ground truth for S07 had to say so,
+  or an agent citing the conflicts would be scored as right for the wrong reason.
+- **The lab's own reset can create the incident it is checking for.** Re-syncing the DBs while
+  events were in flight (first on the lane, then in the outbox) left a record diverged. Test
+  harness code needs the same in-flight reasoning as the pipeline.
+

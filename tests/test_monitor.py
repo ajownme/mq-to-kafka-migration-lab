@@ -44,3 +44,14 @@ def test_writers_and_top_writer_window():
     seen = deque([(0.0, "legacy.batch_job")] * 5 + [(400.0, "legacy.app")])
     assert top_writer(seen, now=400.0, window_s=300) == "legacy.app"   # old samples age out
     assert top_writer(deque(), now=0.0) is None
+
+
+def test_reconcile_counts_settled_divergence_and_same_version_conflicts():
+    from migration_lab.services.monitor import reconcile
+    legacy = [("a", 3, "legacy", 60), ("b", 5, "legacy", 60), ("c", 2, "legacy", 60),
+              ("d", 4, "legacy", 5), ("e", 1, "legacy", 60)]
+    modern = [("a", 3, "legacy", 60),          # in sync
+              ("b", 5, "modern", 60),          # same version, different writer: conflict
+              ("c", 1, "legacy", 60),          # modern behind and settled: diverged
+              ("d", 3, "legacy", 60)]          # legacy changed 5 s ago: still in flight
+    assert reconcile(legacy, modern) == (3, 1)  # e is missing on the modern side: diverged

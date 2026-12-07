@@ -6,6 +6,8 @@ flowchart LR
     APP[Legacy app] --> MQ[(ActiveMQ)]
     APP --> LDB[(Legacy DB)]
     BATCH[Batch job] --> LDB
+    SYNC[legacy-sync] --> LDB
+    SYNC -->|rejected| RDLQ[(Reverse DLQ)]
   end
   subgraph Middle
     BR[mq-kafka-bridge]
@@ -14,44 +16,43 @@ flowchart LR
   subgraph Modern
     K[(Kafka)]
     MS[Modern service]
-    MDB[(Modern DB)]
+    MDB[(Modern DB + outbox)]
+    MAPP[Modern app] --> MDB
     DLQ[(Dead-letter topic)]
   end
-  MQ -->|heavy lane: legacy to modern| BR --> K
-  K -.->|light lane: modern to legacy, planned| BR
-  BR -.-> MQ
+  MQ -->|forward lane: legacy.events| BR --> K
+  K -->|reverse lane: modern.events.v1| BR -->|modern.events| SYNC
   LDB --> CDC --> K
   K --> MS --> MDB
+  MDB -->|outbox relay| K
   MS -->|failures| DLQ
-  FI{{Fault injector}} -.-> BATCH
-  FI -.-> BR
-  FI -.-> MS
-  FI -.-> LDB
-  TEL[[Read-only telemetry]]
-  BR --> TEL
-  MS --> TEL
-  LDB --> TEL
-  TEL --> REC[Recorder: snapshots]
-  REC --> DS[(Incident dataset release)]
+  FI{{Fault injector}} -.-> BATCH & BR & MS & LDB & MAPP
+  MON[[Read-only monitor + reconciliation]] -.-> LDB & MDB & CDC
+  MON --> REC[Recorder: snapshots] --> DS[(Incident dataset release)]
   DS -.->|consumed by| AI[AI triage agents repo]
 ```
 
 ## Components
 | Component | Role | Status |
 |---|---|---|
-| legacy app | updates rows, publishes events to ActiveMQ; 5 s `lock_timeout` | runs (verified 2026-10-30), including the injector's rate ramp |
+| legacy app | updates rows, publishes events to ActiveMQ (persistent); 5 s `lock_timeout` | runs (verified 2026-10-30), including the injector's rate ramp |
 | batch job | periodic large update (CDC burst source); `burst` triggers an extra run | runs (verified 2026-10-30) |
-| mq-kafka-bridge | ActiveMQ -> Kafka, echo guard on `origin`, **fixed 0.15 CPU / 512 MB** (calibrated for S03) | legacy->modern lane runs (verified 2026-10-30), survives an ActiveMQ restart; echo guard unit-tested, not exercised live; reverse lane planned (B3) |
+| mq-kafka-bridge | both lanes, echo guard on `origin` per lane, **fixed 0.15 CPU / 512 MB** (calibrated for S03). Forward: ActiveMQ -> Kafka, MQ ack after Kafka confirms. Reverse: Kafka -> ActiveMQ (persistent), Kafka offset committed after the broker's receipt | forward lane verified 2026-10-30 and crash-tested (RESULTS 6); reverse lane verified 2026-12-07 |
 | Debezium CDC | legacy DB -> Kafka topic `cdc.public.records` (one-way) | runs (verified 2026-10-30): 20,000-row snapshot + live changes |
-| modern service | consumes bridge events and CDC, upserts modern DB, DLQs failures | runs (verified 2026-10-30), including the DLQ path and fault switches |
-| monitor | read-only collector: legacy DB stats (`pg_stat_activity`, `pg_stat_user_tables`) and Debezium lag (Jolokia) -> telemetry | runs (verified 2026-10-30) |
-| fault injector | host-side CLI + `telemetry/control.json` runtime switches | every fault has run (`make fault-smoke`) |
-| recorder + dataset | telemetry JSONL -> `Snapshot`; `scripts/record_live.py`, `scripts/package_data.py` | 10 scenarios recorded live (2026-12-03), released as `data-v1` |
+| modern service | consumes bridge events and CDC in batches of up to 500, one durable transaction per batch, offsets after commit; drops CDC echoes of reverse-lane writes; DLQs failed events | verified, crash-tested (RESULTS 6) |
+| modern app | modern-side writer, 2 updates/s; record + event in one transaction (**transactional outbox**), relay publishes and deletes only after Kafka confirms | runs (verified 2026-12-07) |
+| legacy-sync | reverse-lane sink: applies modern events to the legacy DB with a version guard; counts write conflicts (S09); dead-letters business-rule rejections (S07) | runs (verified 2026-12-07) |
+| monitor | read-only collector (read-only sessions): legacy DB stats, Debezium lag, and a reconciliation of both DBs every 10 s (`records_diverged`, `conflicting_versions`) | runs (verified 2026-10-30; reconciliation 2026-12-07) |
+| fault injector | host-side CLI + `telemetry/control.json` runtime switches | every fault has run (`make fault-smoke`); `reverse-reject` and `conflict` added for B3 |
+| recorder + dataset | telemetry JSONL -> `Snapshot`; `scripts/record_live.py`, `scripts/package_data.py` | 10 scenarios recorded live (2026-12-03), released as `data-v1`; S07/S09 added in `data-v1.1` |
 
 ## Design decisions that matter
-- **Bidirectional but asymmetric (by design; only the legacy->modern lane is built).** Legacy->modern is the heavy lane (more event types); modern->legacy will be light (few event types, backlog B3). This mirrors strangler-fig migrations.
+- **Bidirectional but asymmetric.** Legacy->modern is the heavy lane (5 events/s plus CDC and batch bursts); modern->legacy is light (2 updates/s). This mirrors strangler-fig migrations, where the modern side takes over writes gradually.
+- **No dual writes.** The modern app writes its record and its event in one transaction (outbox); the legacy app's DB write and MQ send are still two steps, as in many real legacy apps, and CDC is the safety net for that side.
+- **Echo guards on every hop.** Each lane carries only events from its own side, and the modern consumer drops CDC rows whose current version came from the reverse lane. Without that, every modern write would come back to the modern side through CDC.
+- **Conflicts are detected, not resolved.** When both systems write the same version, no guard can pick a winner. legacy-sync counts the conflict and the monitor's reconciliation reports the diverged records; the fix is an ownership policy (S09).
 - **Fixed capacity, no autoscaling.** Container CPU/memory limits are hard, so load bursts cause realistic breakage instead of the platform quietly absorbing them.
-- **Origin on every event** (`origin`, `event_id`, `version`) from day one. It enables echo-loop prevention and write-conflict triage once both lanes exist.
+- **Origin on every event and row** (`origin`, `event_id`, `version`). It drives the echo guards and lets reconciliation tell a write conflict (same version, different writer) from plain lag.
 - **Two modes.** *Live*: real containers, telemetry written as JSONL. *Replay*: recorded or synthetic `Snapshot` files, so anyone can work with the incidents in seconds with no infrastructure.
 - **Read-only observability.** The monitor and the recorder only read: statistics views, JMX, telemetry files. Whatever consumes the dataset (for example the triage agents) never gets a handle on the systems.
 - **Incidents as a product.** Recorded snapshots are published as a versioned, checksummed dataset ([DATA-CONTRACT.md](DATA-CONTRACT.md)), so consumers depend on a contract, not on this repo's code.

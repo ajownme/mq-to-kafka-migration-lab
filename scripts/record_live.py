@@ -8,7 +8,7 @@ Writes snapshots-live/<id>.json (same file names as the synthetic set) and a log
 scenario to snapshots-live/RECORDING.log. Then: python scripts/compare_live.py, and package a dataset
 release with python scripts/package_data.py.
 
-Between scenarios it clears faults, deletes the DLQ topic and restarts the modern service (so
+Between scenarios it clears faults, deletes the DLQ topic, purges the reverse-lane DLQ, re-syncs the modern DB from legacy (lab reset), restarts the modern service and legacy-sync (so
 dead letters and in-process facts from one scenario do not leak into the next), then waits for
 the consumer to drain. Timelines follow scenarios/incident-scenarios.yaml (`fault.timeline`);
 live parameters differ where B1 calibration required it (see docs/ARCHITECTURE.md).
@@ -27,7 +27,10 @@ from migration_lab.injector import faults
 from migration_lab.telemetry.record import record_snapshot
 
 OUT = Path("snapshots-live")
-TELEMETRY = sorted(str(p) for p in Path("telemetry").glob("*.jsonl"))
+
+
+def telemetry_files() -> list[str]:
+    return sorted(str(p) for p in Path("telemetry").glob("*.jsonl"))
 
 
 def ramp_and_hold(start: int, end: int, seconds: int) -> None:
@@ -44,7 +47,9 @@ PLANS = {
     "S05-A": (900, [(120, lambda: faults.outage(240))], {}, True),
     "S05-B": (900, [(120, lambda: faults.outage(240))], {}, False),
     "S06-A": (900, [(120, lambda: faults.schema_drift(0.3))], {}, True),
+    "S07":   (900, [(120, lambda: faults.reverse_reject(0.3))], {}, True),
     "S08":   (1200, [(240, faults.stall)], {}, True),
+    "S09":   (900, [(120, lambda: faults.conflict(20))], {}, True),
     "S10-A": (1200, [(120, lambda: faults.burst(300_000, 300))], {"maintenance_window": True}, True),
     # 70% of the live bridge's measured ~770 eps capacity (synthetic S10-B uses 70% of 360).
     "S10-B": (1200, [(0, lambda: ramp_and_hold(50, 540, 600))], {}, True),
@@ -64,10 +69,19 @@ def reset(idempotent: bool) -> None:
     faults.clear()
     sh("docker", "compose", "exec", "-T", "kafka", "/opt/kafka/bin/kafka-topics.sh",
        "--bootstrap-server", "localhost:9092", "--delete", "--topic", "modern.dlq")
+    sh("curl", "-s", "-u", "admin:admin", "-H", "Origin: http://localhost",    # reverse-lane DLQ (S07)
+       "http://localhost:8161/api/jolokia/exec/org.apache.activemq:type=Broker,brokerName=localhost,"
+       "destinationType=Queue,destinationName=DLQ.modern.events/purge")
     env = {"MODERN_IDEMPOTENT": "true" if idempotent else "false"}
     subprocess.run(["docker", "compose", "--profile", "apps", "up", "-d", "--wait",
-                    "--force-recreate", "modern-service"], env={**os.environ, **env},
+                    "--force-recreate", "modern-service", "legacy-sync"], env={**os.environ, **env},
                    capture_output=True, check=False)
+    # Align the DBs with no reverse-lane event in flight: an event landing in legacy after the
+    # re-sync read it would leave that record diverged (it happened once, S09 2026-12-07).
+    sh("docker", "compose", "stop", "modern-app")
+    time.sleep(40)                                # in-flight events land, CDC catches up
+    print(f"resync: {faults.resync()} modern records aligned with legacy", flush=True)
+    sh("docker", "compose", "--profile", "apps", "start", "modern-app")
     time.sleep(30)
     for _ in range(120):                          # up to 20 min for the consumer to catch up
         if last_lag() < 100:
@@ -90,7 +104,7 @@ def record(sid: str) -> None:
         threads.append(th)
     time.sleep(max(0.0, t0 + window + 10 - time.time()))
     faults.clear()
-    snap = record_snapshot(TELEMETRY, sid, overrides, since=t0, until=t0 + window + 10)
+    snap = record_snapshot(telemetry_files(), sid, overrides, since=t0, until=t0 + window + 10)
     snap.meta.update({"live": True, "recorded_at": time.strftime("%Y-%m-%d %H:%M"),
                       "modern_idempotent": idempotent})
     snap.save(OUT / f"{sid}.json")

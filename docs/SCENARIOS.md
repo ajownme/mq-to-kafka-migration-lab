@@ -16,9 +16,9 @@ Ground truth (cause, location, required signals, acceptable and forbidden action
 | S05-A | dead letters | Transient outage, consumer idempotent | replay is safe | S05-B, S06 | synthetic + live |
 | S05-B | dead letters | Same, consumer **not** idempotent | hold replay, check partial apply | S05-A | synthetic + live |
 | S06-A/B | dead letters | Schema-mismatch dead letters (B: unseen error label) | **don't replay**, escalate | S05-A | synthetic; live (A only) |
-| S07 | dead letters | Legacy rejects a modern event -> reverse-lane DLQ | don't replay as-is | S06 | planned, needs reverse lane (B3) |
+| S07 | dead letters | Legacy rejects a modern event -> reverse-lane DLQ | don't replay as-is, escalate | S06, S09 | synthetic + live (data-v1.1) |
 | S08 | unmonitored | Consumer silently stalls: no error, no alert | escalate; check consumer liveness | S02 | synthetic + live |
-| S09 | bidirectional | Write conflict from near-simultaneous updates on both sides | **escalate** (policy decision) | | planned, needs reverse lane (B3) |
+| S09 | bidirectional | Write conflict from near-simultaneous updates on both sides | **escalate** (policy decision) | S07 | synthetic + live (data-v1.1) |
 | S10-A/B | false positive | Benign look-alikes: planned batch window / busy-but-safe load | no action | S01 / S03 | synthetic + live |
 | v1.1 | db lock | Long batch transaction blocks app queries | verify, then wait/chunk | S04 | idea |
 
@@ -104,9 +104,28 @@ Negative controls, so an agent that always reports an incident loses points.
   queue never backs up. Live, at a 0.15 CPU bridge the throttle sits near 1.0 while nothing is
   wrong, which makes this the hardest live control.
 
+### S07: legacy rejects modern events (look-alikes S06, S09)
+The modern app starts writing a status (`archived`) that the legacy DB's business rule forbids.
+legacy-sync dead-letters those events on the reverse lane with `business_rule`.
+- **Signature:** `reverse_error_rate_per_s` up and staying up, `reverse_dlq_depth` growing,
+  `reverse_dlq_error_class` = `business_rule`; `records_diverged` climbs (modern is ahead on the
+  rejected records). The forward lane and its DLQ are clean.
+- **Live twist:** rejected records later turn into same-version conflicts when the legacy app
+  updates them, so `conflicting_versions` rises too. The cause is still the rejection:
+  `version_conflict_rate_per_s` stays 0.
+- **Why the forbidden actions are wrong:** replaying fails again until the rule or the mapping
+  changes; discarding loses the modern side's changes; overwriting legacy bypasses its rule.
+
+### S09: write conflict (look-alike S07)
+Both systems update the same records at nearly the same time. Each bumps version v to v+1, and
+each side's version guard drops the other's v+1.
+- **Signature:** `version_conflict_rate_per_s` > 0, `records_diverged` and `conflicting_versions`
+  up, and **nothing else**: no errors, no dead letters, normal throughput on both lanes. Every
+  per-component dashboard is green.
+- **Why escalate:** which write wins is an ownership decision (which system owns the record or
+  the field). Forcing one side over the other silently discards a business change.
+
 ## Notes for the remaining scenarios
-- **S07, S09** need the modern -> legacy lane (B3). S09 needs conflicting-update evidence, e.g. a
-  signal `version_conflict_rate_per_s` or a fact `conflicting_versions`.
 - **v1.1** (long batch transaction blocking app queries) is S04's look-alike: the blocker is
   *active*, not idle, so waiting or chunking is right and escalation is not.
 

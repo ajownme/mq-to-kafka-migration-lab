@@ -28,3 +28,13 @@
 9. **Machine-checkable ground truth.** Every incident is labeled with taxonomy values (cause,
    evidence signals, safe and unsafe actions), so anything that consumes it can be scored
    automatically.
+12. **Transactional outbox on the modern side.** The modern app writes the record and its event in
+    one transaction, and a relay publishes the event. Writing to the DB and Kafka separately could
+    leave a change without its event, or an event for a change that rolled back.
+13. **Write conflicts are escalated, not auto-resolved.** When both systems write the same version
+    of a record, "last writer wins" would silently throw one business change away. Which system
+    owns which field is a policy decision, so the pipeline detects and reports conflicts (S09)
+    instead of guessing.
+14. **Reconciliation as a monitor signal.** Comparing both databases is the only check that sees
+    a silent divergence (S09: no errors, no dead letters). It runs in the read-only monitor and
+    counts only records that have settled for 30 s, so normal lag is not reported as divergence.

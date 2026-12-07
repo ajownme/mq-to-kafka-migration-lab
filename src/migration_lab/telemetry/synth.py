@@ -160,6 +160,63 @@ def gen_s06(facts: dict | None = None, seed: int = 6) -> Snapshot:
     return Snapshot("S06", rows, facts, {"synthetic": True, "seed": seed})
 
 
+def _reverse(rng: random.Random, r: dict) -> None:
+    """Reverse-lane and reconciliation signals (data-v1.1, B3). Only scenarios added with the
+    reverse lane call this, so earlier snapshots stay byte-identical."""
+    r["reverse_throughput_eps"] = _n(rng, 2.0, 0.3)
+    r["reverse_error_rate_per_s"] = 0.0
+    r["reverse_dlq_depth"] = 0.0
+    r["version_conflict_rate_per_s"] = 0.0
+    r["records_diverged"] = float(rng.random() < 0.05)     # a record caught mid-flight, now and then
+
+
+def gen_s07(seed: int = 7) -> Snapshot:
+    """Legacy rejects modern events: ~30% of reverse-lane events break a legacy business rule from
+    t=120. Reverse errors stay up, the reverse DLQ grows, and the rejected records diverge (the
+    modern side is ahead). The forward lane is healthy, so the forward DLQ stays empty."""
+    rng = random.Random(seed)
+    rows, dlq, diverged = [], 0.0, 0.0
+    for t in range(0, 901, STEP):
+        r = _baseline_row(rng, t)
+        _throughput(rng, r)
+        _reverse(rng, r)
+        if t >= 120:
+            err = _n(rng, 0.6, 0.15)
+            r["reverse_error_rate_per_s"] = err
+            r["reverse_throughput_eps"] = _n(rng, 1.4, 0.25)
+            dlq += err * STEP
+            if t >= 150:                                  # records settle for 30 s before counting
+                diverged += err * STEP * 0.95             # a few rejected records get a later valid update
+            r["records_diverged"] = round(diverged)
+        r["reverse_dlq_depth"] = dlq
+        rows.append(r)
+    # conflicting_versions: live S07 showed rejected records turning into same-version conflicts
+    # once the legacy app updates them (18 at t=600, 2026-12-07); calibrated from that run.
+    return Snapshot("S07", rows, {"reverse_dlq_error_class": "business_rule", "conflicting_versions": 18},
+                    {"synthetic": True, "seed": seed})
+
+
+def gen_s09(seed: int = 9) -> Snapshot:
+    """Write conflict: from t=120 both systems update the same 20 records. Colliding updates (same
+    version from both sides) are parked in the reverse DLQ as write_conflict. No rejections, no
+    forward errors, normal throughput. Calibrated from the live run (2026-12-07): ~0.3 conflicts/s,
+    and records_diverged stays flat because the next update re-aligns both DBs within seconds."""
+    rng = random.Random(seed)
+    rows, dlq = [], 0.0
+    for t in range(0, 901, STEP):
+        r = _baseline_row(rng, t)
+        _throughput(rng, r)
+        _reverse(rng, r)
+        if t >= 120:
+            rate = _n(rng, 0.33, 0.12)
+            r["version_conflict_rate_per_s"] = rate
+            dlq += rate * STEP
+        r["reverse_dlq_depth"] = dlq
+        rows.append(r)
+    return Snapshot("S09", rows, {"reverse_dlq_error_class": "write_conflict", "conflicting_versions": 0},
+                    {"synthetic": True, "seed": seed})
+
+
 def gen_s08(seed: int = 8) -> Snapshot:
     """Silent stall: the consumer stops polling. Throughput drops to ~0 and lag grows at the
     arrival rate, but there are no errors, no dead letters, and nothing to time."""
@@ -213,7 +270,7 @@ def gen_s10b(facts: dict | None = None, seed: int = 102) -> Snapshot:
 
 
 GENERATORS = {"S01": gen_s01, "S02": gen_s02, "S03": gen_s03, "S04": gen_s04, "S05": gen_s05,
-              "S06": gen_s06, "S08": gen_s08}
+              "S06": gen_s06, "S07": gen_s07, "S08": gen_s08, "S09": gen_s09}
 VARIANT_GENERATORS = {"S10-A": gen_s10a, "S10-B": gen_s10b}   # variants with different shapes
 
 
