@@ -197,16 +197,46 @@ serves again before it continues.
 The before/after comparison mixes two changes, the persistence flag and these fixes. Persistence is
 the one the loss mechanism points to.
 
+### 6c. Killing the modern database: a stuck consumer, then a durability gap (2026-12-07)
+
+`python scripts/delivery_test.py --targets modern-db --crashes 4 --persistent`: 4 kills of the
+modern Postgres, one a minute, each down 2-6 s. Postgres served again 16-54 s after each start.
+
+| | Before (dead-letter every error) | After (reconnect and retry) |
+|---|---|---|
+| Events confirmed by the broker | 59,999 | 59,999 |
+| Dead-lettered | **48,149 (80%)** | **0** |
+| Keys with a wrong final version | **300 of 300** | **0** |
+| Applies missing | 48,149 | **157** |
+| Events applied twice | 0 | 0 |
+
+- **Before: one DB restart broke the consumer for good.** It opened its DB connection once and
+  dead-lettered every failed event. After the first kill (at 60 s) the connection was dead, so
+  every later event went to the dead-letter topic until the service was restarted by hand. Nothing
+  was lost (the 48,149 missing applies are exactly the 48,149 dead letters), but the modern side
+  stopped changing, and an alert would have read it as a downstream outage (S05).
+- **The fix:** losing its *own* database is not the event's fault. The consumer now reconnects
+  (waiting out "the database system is starting up") and retries the same event. Only errors on a
+  healthy connection go to the dead-letter topic. The version guard makes a retry safe even if the
+  lost attempt had committed. The injected S05 outage (`control.json` `fail`) still dead-letters as
+  before, so the recorded scenarios are unchanged.
+- **Still lost after the fix: 157 applies (0.26%).** The modern DB runs `synchronous_commit=off`
+  (this disk took ~565 ms per fsync), so Postgres confirms a commit before it is on disk. The
+  consumer then stores the Kafka offset. A kill wipes the last commits, and the consumer has already
+  moved past them. Every key still ended on its correct final version, because a later version
+  overwrote it. A kill right after a key's last update would leave that key stale.
+  157 over 4 kills is ~39 per kill, about 0.2 s at 200 events/s. That matches Postgres's 200 ms WAL
+  writer interval. This is an inference from the numbers; it was not traced commit by commit.
+  The fix is a consumer redesign (batch the writes, commit each batch durably, then store the
+  offsets) and is backlog item P1d.
+
 **Still not tested:**
-- **A modern Postgres crash.** The consumer dead-letters any DB error, and it never reconnects its DB
-  connection, so it would probably dead-letter every event after a DB restart. Reading the code
-  suggests this; it was not run.
 - **More than one partition.** Each topic has one partition, so per-key order follows from partition
   order. With more partitions it holds because the bridge keys by `entity_id`.
 - **Spread.** One run per configuration.
 
 ## 7. Not measured yet
 
-- **A modern Postgres crash** during the delivery test, and repeat runs of it (section 6).
+- **Durable apply** (P1d) and repeat runs of every crash test (section 6).
 - **Repeat live runs.** One recording per scenario, so there is no spread.
 - **The reverse lane** (modern -> legacy) and its scenarios S07/S09.

@@ -68,3 +68,31 @@ def test_modern_parse_rejects_unsupported_schema():
 def test_modern_parse_reads_debezium_envelope():
     raw = json.dumps({"schema": {}, "payload": {"after": {"entity_id": "rec-9", "version": 7}}})
     assert parse("cdc.public.records", raw.encode()) == ("rec-9", 7)
+
+
+class _FakeDb:
+    def __init__(self, fail: bool, broken: bool = True):
+        self.fail, self.broken, self.closed, self.calls = fail, broken, False, 0
+
+    def execute(self, *_):
+        self.calls += 1
+        if self.fail:
+            import psycopg
+            raise psycopg.OperationalError("server closed the connection unexpectedly")
+
+
+def test_upsert_reconnects_when_its_own_db_connection_is_lost():
+    from migration_lab.services.modern_service import upsert
+    dead, fresh = _FakeDb(fail=True), _FakeDb(fail=False)
+    assert upsert(dead, "sql", (), reconnect=lambda: fresh) is fresh
+    assert fresh.calls == 1
+
+
+def test_upsert_lets_errors_on_a_healthy_connection_reach_the_dlq():
+    import psycopg
+    import pytest
+
+    from migration_lab.services.modern_service import upsert
+    db = _FakeDb(fail=True, broken=False)
+    with pytest.raises(psycopg.OperationalError):
+        upsert(db, "sql", (), reconnect=lambda: pytest.fail("must not reconnect"))

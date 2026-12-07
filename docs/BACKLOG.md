@@ -20,12 +20,16 @@ moved to [ai-incident-triage-agents](https://github.com/ajownme/ai-incident-tria
       with non-persistent STOMP sends, and 0 with `persistent:true`. Also: offsets stored after the
       DB write, and an idempotent bridge producer. Kafka needs 47-66 s to serve again after a
       SIGKILL on this disk.
+- [x] **P1c. Modern-DB crash** (2026-12-07): before the fix, the consumer never reconnected and
+      dead-lettered 80% of events. Now it reconnects and retries: 0 dead letters, 0 wrong final
+      versions, but 157 applies lost to `synchronous_commit=off` (P1d).
 
 ## Next
-- [ ] **P1c. Modern-DB crash.** The consumer dead-letters every DB error and never reconnects its
-      connection, so a Postgres restart probably dead-letters everything after it (from reading
-      the code, not run). Add reconnect + retry for transient DB errors, then run
-      `delivery_test.py --targets modern-db`. Also 3 runs per configuration for spread.
+- [ ] **P1d. Durable apply.** With `synchronous_commit=off`, a modern-DB kill lost 157 applies
+      that the consumer had already committed past (RESULTS 6c). Apply events in batches inside
+      one transaction with synchronous commit, then store the offsets, so one fsync covers a
+      batch (~565 ms per fsync on this disk). Re-run `--targets modern-db`; target 0 missing.
+      Also 3 runs per crash configuration for spread.
 - [ ] **B3. Reverse lane (modern -> legacy)** through the bridge, plus S07 (reverse-lane failure)
       and S09 (write conflict from near-simultaneous updates on both sides). Add a reconciliation
       check that both databases agree. This is the core of running two systems side by side.

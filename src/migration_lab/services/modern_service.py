@@ -40,6 +40,31 @@ def parse(topic: str, raw: bytes) -> tuple[str, int]:
     return body["entity_id"], int(body["version"])
 
 
+def connect_db(dsn: str):
+    """Connect, waiting out a restarting database ("the database system is starting up")."""
+    while True:
+        try:
+            return psycopg.connect(dsn, autocommit=True, connect_timeout=3)
+        except psycopg.OperationalError as exc:
+            print(f"modern DB unavailable, retrying: {str(exc).strip()[:120]}", flush=True)
+            time.sleep(1)
+
+
+def upsert(db, sql: str, params: tuple, reconnect):
+    """Losing our own database is not the event's fault, so it must not dead-letter the event:
+    reconnect and retry instead. If the lost attempt had committed, the version guard turns the
+    retry into a no-op. Returns the connection in use. Errors on a healthy connection propagate."""
+    while True:
+        try:
+            db.execute(sql, params)
+            return db
+        except psycopg.OperationalError:
+            if not (db.closed or db.broken):
+                raise
+            print("modern DB connection lost, reconnecting", flush=True)
+            db = reconnect()
+
+
 def consumer_lag(c: Consumer) -> float:
     # cached=False: cached watermarks only advance while fetching, so a paused (stalled)
     # consumer would otherwise report a flat lag while the topic keeps growing.
@@ -63,7 +88,10 @@ def dlq_depth(c: Consumer) -> float:
 def main() -> None:
     tel = Telemetry(env("TELEMETRY_PATH", "/telemetry/modern.jsonl"), "modern")
     idempotent = env("IDEMPOTENT", "true").lower() == "true"
-    db = psycopg.connect(env("MODERN_DSN"), autocommit=True)
+    def reconnect():
+        return connect_db(env("MODERN_DSN"))
+
+    db = reconnect()
     # The CDC topic only appears once the Debezium connector is registered; re-check for it every
     # 10 s instead of librdkafka's 5 min default so a late registration is picked up promptly.
     c = Consumer({"bootstrap.servers": env("KAFKA_BOOTSTRAP"), "group.id": "modern-service",
@@ -96,8 +124,9 @@ def main() -> None:
                     raise ConnectionRefusedError(ctl["fail_class"])
                 time.sleep(ctl["extra_latency_ms"] / 1000)
                 entity, version = parse(msg.topic(), msg.value())
-                db.execute(UPSERT_IDEMPOTENT if idempotent else UPSERT_NAIVE, (entity, version))
-            except Exception as exc:  # noqa: BLE001  any failure goes to the DLQ by design
+                db = upsert(db, UPSERT_IDEMPOTENT if idempotent else UPSERT_NAIVE, (entity, version),
+                            reconnect)
+            except Exception as exc:  # noqa: BLE001  any event failure goes to the DLQ by design
                 errors += 1
                 dlq_error_class = ctl["fail_class"] if ctl["fail"] else error_class(exc)
                 dlq_first_ts = dlq_first_ts or time.time()

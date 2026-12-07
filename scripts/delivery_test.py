@@ -160,6 +160,8 @@ def ready(service: str) -> bool:
             AdminClient({"bootstrap.servers": KAFKA}).list_topics("legacy.events.v1", timeout=2)
             return bool(Consumer({"bootstrap.servers": KAFKA, "group.id": "ready-probe"})
                         .list_topics("legacy.events.v1", timeout=2).topics["legacy.events.v1"].partitions)
+        if service == "modern-db":
+            psycopg.connect(MODERN_DSN, connect_timeout=2).close()
         if service == "activemq":
             c = stomp.Connection([("localhost", 61613)], reconnect_attempts_max=1)
             c.connect("admin", "admin", wait=True)
@@ -255,7 +257,7 @@ def main() -> None:
     ap.add_argument("--rate", type=float, default=200, help="test events per second")
     ap.add_argument("--keys", type=int, default=300)
     ap.add_argument("--targets", default="bridge,modern-service",
-                    help="services to kill in turn, e.g. activemq,kafka")
+                    help="services to kill in turn: bridge, modern-service, activemq, kafka, modern-db")
     ap.add_argument("--backlog", type=float, default=0,
                     help="seconds to stop the bridge before each ActiveMQ kill, so events are queued")
     ap.add_argument("--persistent", action="store_true", help="send with STOMP persistent:true")

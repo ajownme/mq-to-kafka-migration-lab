@@ -97,6 +97,14 @@ Detail: [RESULTS.md section 6](RESULTS.md#6-delivery-guarantees-under-crashes-ve
 - **A 3-second kill is a 50-second outage.** After SIGKILL, Kafka replays its logs ("no clean
   shutdown file") before serving clients: 47-66 s on this disk. Outage budgets should use recovery
   time, not downtime.
+- **A dependency outage must not be the event's fault.** The consumer sent every failed event to the
+  dead-letter topic, including the failures caused by its own database being down. It also never
+  reconnected, so a single 4 s Postgres restart dead-lettered 80% of the test load. Retry what is
+  ours to fix (our connection); dead-letter only what is wrong with the event.
+- **"Committed" depends on a setting.** With `synchronous_commit=off`, a commit Postgres has
+  confirmed can still vanish in a crash. A DB kill lost 157 applies the consumer had already
+  committed its offsets past. A speed setting chosen early for a slow disk turned out to be a
+  delivery guarantee.
 - **My first broker test was wrong, and the numbers looked plausible anyway.** It killed Kafka every
   ~55 s, faster than Kafka recovers, so Kafka was down for most of the run and 74% of events were
   lost. Kafka's own logs showed it never reached "started" between kills. The test now waits until

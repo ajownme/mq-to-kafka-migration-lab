@@ -42,5 +42,5 @@ make, see `docs/SETUP.md`.
 - New signal or fact: add it to the taxonomy first (`test_scenarios.py` enforces this).
 
 ## Current focus
-`docs/BACKLOG.md`: B3 reverse lane + reconciliation, P1c modern-DB crash, P2 schema contract,
+`docs/BACKLOG.md`: B3 reverse lane + reconciliation, P1d durable apply, P2 schema contract,
 P3 observability.
