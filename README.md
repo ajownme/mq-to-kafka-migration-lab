@@ -43,11 +43,12 @@ flowchart LR
 | MQ <-> Kafka bridging | both directions: STOMP -> Kafka with the MQ ack after Kafka confirms, and Kafka -> STOMP with the offset commit after the broker's receipt; echo guards on `origin`; fail-fast exit instead of a silent zombie ([bridge.py](src/migration_lab/services/bridge.py)) |
 | Two systems side by side | modern writes flow back to legacy through a **transactional outbox** ([modern_app.py](src/migration_lab/services/modern_app.py)); a reverse-lane sink with a version guard, write-conflict detection and a dead-letter queue for business-rule rejections ([legacy_sync.py](src/migration_lab/services/legacy_sync.py)); a read-only reconciliation of both databases |
 | Change-data-capture | Debezium 2.7 on Postgres logical replication into Kafka; lag via JMX/Jolokia |
-| Consumer design | batched, durable (one synchronous commit per batch, offsets after it), version-guarded upserts that absorb redelivered and re-read events, a dead-letter topic with failure class and event age, schema-version validation |
+| Consumer design | batched, durable (one synchronous commit per batch, offsets after it), version-guarded upserts that absorb redelivered and re-read events, a dead-letter topic with failure class and event age, validation against a registered reader schema |
 | Capacity and backpressure | a CPU-capped bridge calibrated until it saturates realistically ([RESULTS.md](docs/RESULTS.md#2-s03-calibration-making-a-bridge-saturate-realistically-verified-2026-11-18)) |
 | Fault injection | write bursts, slow and stalled consumers, load ramps, stale DB locks, downstream outages, schema drift, reverse-lane rejections, write conflicts, all switched at runtime; SIGKILL crash tests of every component |
 | Observability | read-only collection from `pg_stat_activity`, `pg_stat_user_tables`, JMX, and service telemetry |
 | Operations | pinned images, health checks, restart policies, a fault smoke test, CI |
+| Event contracts | a file-based schema registry: immutable versions, FULL_TRANSITIVE compatibility and consumer-driven reader schemas checked in CI. It flags S06's drift before deploy, and S07's root cause without running anything ([EVENT-CONTRACT.md](docs/EVENT-CONTRACT.md)) |
 | Data engineering | live incidents recorded into a versioned, checksummed dataset with a written contract ([DATA-CONTRACT.md](docs/DATA-CONTRACT.md)) |
 
 ## Five things the live pipeline showed
@@ -90,7 +91,8 @@ measured the gap between messages, and a lag metric that froze when the consumer
 | see the incidents, with their correct and unsafe responses | [docs/SCENARIOS.md](docs/SCENARIOS.md) |
 | run it | [docs/SETUP.md](docs/SETUP.md) |
 | use the incident dataset | [docs/DATA-CONTRACT.md](docs/DATA-CONTRACT.md), release [`data-v1.1`](https://github.com/ajownme/mq-to-kafka-migration-lab/releases/tag/data-v1.1) |
-| see what's next: schema contract, observability | [docs/BACKLOG.md](docs/BACKLOG.md) |
+| see the event schemas and what CI checks | [docs/EVENT-CONTRACT.md](docs/EVENT-CONTRACT.md) |
+| see what's next: observability, the stale-write guard | [docs/BACKLOG.md](docs/BACKLOG.md) |
 
 ## Quickstart
 
@@ -115,7 +117,7 @@ Windows notes and troubleshooting are in [docs/SETUP.md](docs/SETUP.md).
 | Live recordings | **12 scenarios** recorded (10 on 2026-12-03, S07/S09 on 2026-12-07), one run each; released as `data-v1.1` |
 | Delivery guarantees | **Tested** with SIGKILLs under load ([RESULTS.md](docs/RESULTS.md#6-delivery-guarantees-under-crashes-verified-2026-12-04)): bridge and consumer (20 kills), ActiveMQ and Kafka (6), modern DB (4). After the fixes: **0 lost, 0 applied twice, order kept per key** for every component |
 | Modern -> legacy lane, reconciliation, S07/S09 | **Runs** (2026-12-07); S07/S09 recorded live in `data-v1.1` |
-| Schema registry / contract checks | **Planned** (P2) |
+| Schema registry / contract checks | **Runs** (2026-12-07): `migration-lab contract-check` in CI; modern-service validates against its reader schema ([EVENT-CONTRACT.md](docs/EVENT-CONTRACT.md)) |
 
 ## Companion repo
 

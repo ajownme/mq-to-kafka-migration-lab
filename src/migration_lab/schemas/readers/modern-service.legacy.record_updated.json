@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "migration-lab:reader:modern-service:legacy.record_updated",
+  "title": "What modern-service accepts from legacy.events.v1",
+  "type": "object",
+  "required": ["schema_version", "entity_id", "version"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "origin": {"enum": ["legacy", "modern"]},
+    "entity_id": {"type": "string", "minLength": 1},
+    "version": {"type": "integer", "minimum": 1}
+  },
+  "additionalProperties": true
+}

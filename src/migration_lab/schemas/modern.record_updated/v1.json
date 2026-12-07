@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "migration-lab:modern.record_updated:v1",
+  "title": "modern.record_updated v1",
+  "description": "A modern record changed. Written by modern-app through its outbox to Kafka modern.events.v1; the bridge's reverse lane forwards it to ActiveMQ /queue/modern.events.",
+  "type": "object",
+  "required": ["schema_version", "event_id", "origin", "entity_id", "version", "type", "ts", "payload"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "event_id": {"type": "string", "minLength": 1, "maxLength": 64},
+    "origin": {"enum": ["modern"]},
+    "entity_id": {"type": "string", "minLength": 1, "maxLength": 64},
+    "version": {"type": "integer", "minimum": 1},
+    "type": {"const": "record.updated"},
+    "ts": {"type": "number"},
+    "payload": {
+      "type": "object",
+      "required": ["status"],
+      "properties": {"status": {"enum": ["active", "closed", "archived"]}},
+      "additionalProperties": true
+    }
+  },
+  "additionalProperties": true
+}

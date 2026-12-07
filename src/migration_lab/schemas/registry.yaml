@@ -1,0 +1,36 @@
+# Schema registry (P2). One subject per event type. Checked in CI by `migration-lab contract-check`.
+#
+# - versions: the producer's schemas. Published versions are immutable: the sha256 is pinned, and
+#   changing a published file fails the check. To change an event, add the next version.
+# - compatibility: FULL_TRANSITIVE, because producers and consumers deploy independently in a
+#   migration (S06 is a producer that shipped ahead of its consumer): every version must be
+#   readable by consumers of every other version, in both directions.
+# - readers: what each consumer accepts. Every reader must read everything the latest version
+#   allows, unless a waiver below explains why not.
+subjects:
+  legacy.record_updated:
+    producer: legacy-app
+    channels: ["activemq:/queue/legacy.events", "kafka:legacy.events.v1"]
+    compatibility: FULL_TRANSITIVE
+    versions:
+      1: {file: legacy.record_updated/v1.json, sha256: 8fa67dd6a396fd00a198018e0afd1ea6463a2025275431f8fa1d14bb8638774e}
+    readers:
+      modern-service: readers/modern-service.legacy.record_updated.json
+  modern.record_updated:
+    producer: modern-app (transactional outbox)
+    channels: ["kafka:modern.events.v1", "activemq:/queue/modern.events"]
+    compatibility: FULL_TRANSITIVE
+    versions:
+      1: {file: modern.record_updated/v1.json, sha256: 18f8f19c73e2d6f288757aa2e8d9f9ddc4f50eb5db22b48ad342984d74302c4d}
+    readers:
+      legacy-sync: readers/legacy-sync.modern.record_updated.json
+
+waivers:
+  - subject: modern.record_updated
+    reader: legacy-sync
+    path: payload.status
+    reason: >-
+      S07. The modern system allows status "archived"; the legacy CHECK constraint
+      legacy_status_rule does not. Kept on purpose, because it is the fault S07 records. A real
+      migration would close it before go-live: change the rule, or map the value in the reverse
+      lane.

@@ -38,3 +38,4 @@
 14. **Reconciliation as a monitor signal.** Comparing both databases is the only check that sees
     a silent divergence (S09: no errors, no dead letters). It runs in the read-only monitor and
     counts only records that have settled for 30 s, so normal lag is not reported as divergence.
+15. **Schema registry as files, FULL_TRANSITIVE, consumer-driven readers.** A file registry, reviewed in pull requests and checked in CI, gives the guarantees that matter here: published versions are immutable, every version is readable in both directions, and each consumer's declared needs are checked. It does this without another container on an 8 GB laptop. FULL rather than BACKWARD, because in a migration the producer often deploys first (S06). Known incompatibilities are waived in the registry with a reason, never silently allowed (S07).

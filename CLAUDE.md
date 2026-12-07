@@ -24,6 +24,7 @@ incidents into a versioned dataset. Public portfolio project. The companion repo
 make install | install-all | test | lint | snapshots | dataset
 make infra-up | register-cdc | apps-up | down | fault-smoke | record-live   # live stack
 migration-lab gen-snapshots | record telemetry/*.jsonl --scenario ID --out FILE
+migration-lab contract-check                       # event schemas (registry.yaml); in CI
 python -m migration_lab.injector burst|slow-consumer|ramp|stale-lock|outage|schema-drift|reverse-reject|conflict|stall|clear
 python scripts/record_live.py [S01 S05-A ...]      # live snapshots, ~3.5 h for all
 python scripts/compare_live.py                     # live vs synthetic table
@@ -39,7 +40,9 @@ make, see `docs/SETUP.md`.
   `telemetry/synth.py` (deterministic, seeded, noisy baselines, a look-alike confounder where one
   exists) and a live fault in `injector/faults.py`.
 - Every event carries `event_id` + `origin` (see `services/common.py: envelope`). Keep it.
+- Event schemas live in `src/migration_lab/schemas/`. Never edit a published version: add the
+  next one, pin its sha256 in `registry.yaml`, and run `migration-lab contract-check`.
 - New signal or fact: add it to the taxonomy first (`test_scenarios.py` enforces this).
 
 ## Current focus
-`docs/BACKLOG.md`: P2 schema contract, P3 observability, crash tests of the reverse lane.
+`docs/BACKLOG.md`: B13 stale-write guard and reverse-lane crash tests, P3 observability.

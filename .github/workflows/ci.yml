@@ -10,6 +10,7 @@ jobs:
       - run: pip install -e ".[dev,services]"   # services: unit tests use the client libs (no broker)
       - run: pytest -q
       - run: ruff check src tests scripts
+      - run: migration-lab contract-check   # event schemas: immutable, FULL_TRANSITIVE, readers fit
       - run: migration-lab gen-snapshots
       # The dataset release builds and its manifest covers every file.
       - run: python scripts/package_data.py 1

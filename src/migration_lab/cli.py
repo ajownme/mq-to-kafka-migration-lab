@@ -35,6 +35,19 @@ def cmd_record(a: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_contract_check(a: argparse.Namespace) -> int:
+    from .contract import check
+    rep = check()
+    for line in rep.ok:
+        print(f"ok      {line}")
+    for line in rep.waived:
+        print(f"WAIVED  {line}")
+    for line in rep.errors:
+        print(f"ERROR   {line}")
+    print(f"\n{len(rep.errors)} error(s), {len(rep.waived)} waived")
+    return 1 if rep.errors else 0
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="migration-lab")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -52,6 +65,9 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--since", type=float, help="unix ts: start of the window, becomes t_s=0")
     r.add_argument("--until", type=float, help="unix ts: end of the window (exclusive)")
     r.set_defaults(fn=cmd_record)
+
+    c = sub.add_parser("contract-check", help="schema registry: immutability, compatibility, readers")
+    c.set_defaults(fn=cmd_contract_check)
 
     a = p.parse_args(argv)
     return a.fn(a)

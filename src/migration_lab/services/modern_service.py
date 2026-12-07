@@ -7,12 +7,12 @@ import time
 import psycopg
 from confluent_kafka import Consumer, KafkaException, Producer, TopicPartition
 
+from ..contract import first_error, reader_validator
 from ..telemetry.emitter import Telemetry
 from .common import env, p95, read_control
 
 TOPICS = ["legacy.events.v1", "cdc.public.records"]
 DLQ = "modern.dlq"
-SUPPORTED_SCHEMA = 1
 BATCH = 500           # events per DB transaction: one fsync per batch, not per event
 
 UPSERT_IDEMPOTENT = ("INSERT INTO records (entity_id, version, origin, apply_count) VALUES (%s, %s, %s, 1) "
@@ -25,7 +25,8 @@ UPSERT_NAIVE = ("INSERT INTO records (entity_id, version, origin, apply_count) V
 
 
 class SchemaValidationError(ValueError):
-    """A bridge event whose schema_version this consumer does not support (S06)."""
+    """A bridge event outside this consumer's registered reader schema (P2), e.g. an unsupported
+    schema_version (S06) or a missing field."""
 
 
 def error_class(exc: Exception) -> str:
@@ -40,8 +41,9 @@ def parse(topic: str, raw: bytes) -> tuple[str, int, str] | None:
         after = (body.get("payload") or body)["after"]
         origin = after.get("origin") or "legacy"
         return None if origin == "modern" else (after["entity_id"], int(after["version"]), origin)
-    if body.get("schema_version") != SUPPORTED_SCHEMA:
-        raise SchemaValidationError(f"schema_version {body.get('schema_version')}")
+    reader = reader_validator("legacy.record_updated", "modern-service")   # schemas/registry.yaml
+    if not reader.is_valid(body):
+        raise SchemaValidationError(first_error(reader, body))
     if body.get("origin") == "modern":
         return None
     return body["entity_id"], int(body["version"]), body.get("origin", "legacy")

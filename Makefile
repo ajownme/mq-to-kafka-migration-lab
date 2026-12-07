@@ -1,4 +1,4 @@
-.PHONY: install install-all test snapshots dataset lint infra-up apps-up down register-cdc fault-smoke record-live
+.PHONY: install install-all test snapshots dataset lint contract infra-up apps-up down register-cdc fault-smoke record-live
 
 install:
 	pip install -e ".[dev]"
@@ -14,6 +14,9 @@ snapshots:
 
 dataset:          # incident dataset release -> dist/incident-dataset-v1.zip
 	python scripts/package_data.py 1
+
+contract:
+	migration-lab contract-check
 
 lint:
 	ruff check src tests scripts

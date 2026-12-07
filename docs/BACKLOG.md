@@ -31,14 +31,17 @@ moved to [ai-incident-triage-agents](https://github.com/ajownme/ai-incident-tria
       transaction, offsets stored after it. Modern-DB kills: 0 missing (was 157). 20 process
       kills: still clean.
 
+- [x] **P2. Schema contract** (2026-12-07): file-based registry, JSON Schema 2020-12, immutable
+      versions, FULL_TRANSITIVE, consumer-driven reader schemas; `migration-lab contract-check` in
+      CI. Flags S06's drift and S07's root cause statically; modern-service validates at runtime
+      (docs/EVENT-CONTRACT.md).
+
 ## Next
 - [ ] **Crash-test spread:** 3 runs per crash configuration (RESULTS section 6).
 - [ ] **B13. Stale-write guard.** A forward-lane backlog let the modern app write on stale records
       and produced 161 same-version conflicts (RESULTS 7). Options: block or queue modern writes to
       records with pending inbound changes, or move to an ownership policy per record/field.
       Plus crash tests of the reverse lane itself (outbox relay, legacy-sync).
-- [ ] **P2. Schema contract.** Versioned event schemas (JSON Schema or Avro) with a compatibility
-      check in CI. S06 (schema drift) then becomes a contract violation the pipeline can catch.
 - [ ] **P3. Observability.** Prometheus + Grafana for the signals the monitor emits. Include an
       end-to-end lag panel (source commit to consumer apply). S01 showed CDC lag alone hides
       incidents.

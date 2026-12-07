@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "migration-lab:legacy.record_updated:v1",
+  "title": "legacy.record_updated v1",
+  "description": "A legacy record changed. Written by legacy-app to ActiveMQ /queue/legacy.events; the bridge forwards the bytes unchanged to Kafka legacy.events.v1.",
+  "type": "object",
+  "required": ["schema_version", "event_id", "origin", "entity_id", "version", "type", "ts"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "event_id": {"type": "string", "minLength": 1, "maxLength": 64},
+    "origin": {"enum": ["legacy"]},
+    "entity_id": {"type": "string", "minLength": 1, "maxLength": 64},
+    "version": {"type": "integer", "minimum": 1},
+    "type": {"const": "record.updated"},
+    "ts": {"type": "number"}
+  },
+  "additionalProperties": true
+}

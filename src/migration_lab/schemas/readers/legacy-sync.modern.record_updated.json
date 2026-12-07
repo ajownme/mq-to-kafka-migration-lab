@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "migration-lab:reader:legacy-sync:modern.record_updated",
+  "title": "What legacy-sync can apply from modern.events",
+  "description": "payload.status mirrors the legacy CHECK constraint legacy_status_rule (infra/postgres/legacy-init.sql): the legacy DB refuses any other status.",
+  "type": "object",
+  "required": ["origin", "entity_id", "version"],
+  "properties": {
+    "origin": {"enum": ["modern", "legacy"]},
+    "entity_id": {"type": "string", "minLength": 1},
+    "version": {"type": "integer", "minimum": 1},
+    "payload": {
+      "type": "object",
+      "properties": {"status": {"enum": ["active", "closed"]}},
+      "additionalProperties": true
+    }
+  },
+  "additionalProperties": true
+}

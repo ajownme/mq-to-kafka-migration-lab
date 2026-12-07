@@ -87,6 +87,7 @@ replay" is S05-A's answer, and here replay can never succeed.
   `dlq_error_class` = `schema_validation` (A) or `deserialization` (B, a label the rules agent
   was not written for).
 - **Right action:** hold replay and escalate to fix the schema contract.
+- **Prevention (P2):** the drifted event fails the producer contract in `tests/test_contract.py`, and registering it as a new version fails `migration-lab contract-check` (FORWARD). See [EVENT-CONTRACT.md](EVENT-CONTRACT.md).
 
 ### S08: silent stall (look-alike S02)
 The consumer stops consuming but stays in its group: no crash, no error, no dead letter, no alert.
@@ -115,6 +116,9 @@ legacy-sync dead-letters those events on the reverse lane with `business_rule`.
   `version_conflict_rate_per_s` stays 0.
 - **Why the forbidden actions are wrong:** replaying fails again until the rule or the mapping
   changes; discarding loses the modern side's changes; overwriting legacy bypasses its rule.
+- **Prevention (P2):** `migration-lab contract-check` reports the cause before any event flows:
+  the modern schema allows `archived`, and legacy-sync's reader schema, which mirrors the CHECK
+  constraint, does not. It is waived in the registry with a reason, because S07 needs the fault.
 
 ### S09: write conflict (look-alike S07)
 Both systems update the same records at nearly the same time. Each bumps version v to v+1, and

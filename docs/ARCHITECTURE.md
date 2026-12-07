@@ -39,7 +39,7 @@ flowchart LR
 | batch job | periodic large update (CDC burst source); `burst` triggers an extra run | runs (verified 2026-10-30) |
 | mq-kafka-bridge | both lanes, echo guard on `origin` per lane, **fixed 0.15 CPU / 512 MB** (calibrated for S03). Forward: ActiveMQ -> Kafka, MQ ack after Kafka confirms. Reverse: Kafka -> ActiveMQ (persistent), Kafka offset committed after the broker's receipt | forward lane verified 2026-10-30 and crash-tested (RESULTS 6); reverse lane verified 2026-12-07 |
 | Debezium CDC | legacy DB -> Kafka topic `cdc.public.records` (one-way) | runs (verified 2026-10-30): 20,000-row snapshot + live changes |
-| modern service | consumes bridge events and CDC in batches of up to 500, one durable transaction per batch, offsets after commit; drops CDC echoes of reverse-lane writes; DLQs failed events | verified, crash-tested (RESULTS 6) |
+| modern service | consumes bridge events and CDC in batches of up to 500, one durable transaction per batch, offsets after commit; drops CDC echoes of reverse-lane writes; validates bridge events against its registered reader schema; DLQs failed events | verified, crash-tested (RESULTS 6) |
 | modern app | modern-side writer, 2 updates/s; record + event in one transaction (**transactional outbox**), relay publishes and deletes only after Kafka confirms | runs (verified 2026-12-07) |
 | legacy-sync | reverse-lane sink: applies modern events to the legacy DB with a version guard; counts write conflicts (S09); dead-letters business-rule rejections (S07) | runs (verified 2026-12-07) |
 | monitor | read-only collector (read-only sessions): legacy DB stats, Debezium lag, and a reconciliation of both DBs every 10 s (`records_diverged`, `conflicting_versions`) | runs (verified 2026-10-30; reconciliation 2026-12-07) |
@@ -55,6 +55,7 @@ flowchart LR
 - **Origin on every event and row** (`origin`, `event_id`, `version`). It drives the echo guards and lets reconciliation tell a write conflict (same version, different writer) from plain lag.
 - **Two modes.** *Live*: real containers, telemetry written as JSONL. *Replay*: recorded or synthetic `Snapshot` files, so anyone can work with the incidents in seconds with no infrastructure.
 - **Read-only observability.** The monitor and the recorder only read: statistics views, JMX, telemetry files. Whatever consumes the dataset (for example the triage agents) never gets a handle on the systems.
+- **Event contracts in CI.** Each event type has registered, immutable schema versions, FULL_TRANSITIVE compatibility and a reader schema per consumer ([EVENT-CONTRACT.md](EVENT-CONTRACT.md)). A producer change that would break a consumer fails the build instead of filling a dead-letter queue.
 - **Incidents as a product.** Recorded snapshots are published as a versioned, checksummed dataset ([DATA-CONTRACT.md](DATA-CONTRACT.md)), so consumers depend on a contract, not on this repo's code.
 
 ## Telemetry signals
