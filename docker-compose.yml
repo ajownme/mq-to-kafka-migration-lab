@@ -46,6 +46,8 @@ services:
   activemq:
     image: apache/activemq-classic:6.2.0
     ports: ["61616:61616", "61613:61613", "8161:8161"]
+    # default config plus one policy: DLQs page in 100k messages, so a replay selector reaches them (P5)
+    volumes: ["./infra/activemq/activemq.xml:/opt/apache-activemq/conf/activemq.xml:ro"]
     healthcheck:
       test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/61613"]
       interval: 5s
@@ -146,7 +148,9 @@ services:
     depends_on: *app-deps
     restart: on-failure
     volumes: ["./telemetry:/telemetry"]
-    environment: {<<: *app-env, TELEMETRY_PATH: /telemetry/legacy_sync.jsonl}
+    # P5: lock wait per attempt (0 = wait forever, the behaviour before P5) and retries
+    environment: {<<: *app-env, TELEMETRY_PATH: /telemetry/legacy_sync.jsonl,
+                  LOCK_TIMEOUT_MS: "${LEGACY_SYNC_LOCK_TIMEOUT_MS:-200}", LOCK_RETRIES: "1"}
 
   monitor:     # read-only collector: legacy DB stats + Debezium lag -> telemetry (not an agent)
     build: .

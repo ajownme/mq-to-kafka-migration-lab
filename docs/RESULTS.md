@@ -397,6 +397,67 @@ would park stale-base writes as well, so its conflict rates would be higher.
 | S09 `reverse_dlq_depth` | 149 | 186 |
 | S09 `version_conflict_rate_per_s` | 0.55 | 0.90 |
 
+### 7b. A stale lock on the reverse lane: park, move on, replay (P5, verified 2026-12-09)
+
+Before P5, legacy-sync waited on a locked legacy row forever, so one idle session holding locks
+stopped every modern -> legacy event (found in P4). Now each transaction has a 200 ms
+`lock_timeout`; after one retry the event is parked as `lock_timeout` and the lane moves on. An
+operator sends parked events back in order with `migration-lab replay-reverse-dlq` (DECISIONS 17).
+
+Test: `python scripts/reverse_crash_test.py --crashes 0 --duration 240 --hold-lock 90 --replay`,
+the reverse-lane test from 7a without kills: 240 s of modern writes at 20/s, and from t=60 s a
+session holds `FOR UPDATE` locks on legacy rows 1..1000 (5% of the 20,000 records) for 90 s.
+"Before" is the same image with `LEGACY_SYNC_LOCK_TIMEOUT_MS=0` (wait forever). Fresh stack
+(`down -v`), A and B alternated:
+
+| | A, before | B, P5 | A2, before | B2, P5 |
+|---|---|---|---|---|
+| reverse events processed while the lock was held | 8 (0.09/s) | **1,795 (19.9/s)** | 16 (0.18/s) | **1,807 (20.1/s)** |
+| modern events in Kafka / lost | 4,817 / 0 | 4,817 / 0 | 4,778 / 0 | 4,841 / 0 |
+| parked as `lock_timeout` / `write_conflict` | 0 / 475 | 90 / 13 | 0 / 15 | 84 / 21 |
+| replay: moved / applied | 475 / 0 | 0 (see below) | 15 / 0 | 105 / 2 |
+| evidence | [A](../evidence/delivery/20261209T000228-reverse-modern-app+bridge+legacy-sync-0crash-lock90s.json) | [B](../evidence/delivery/20261209T000850-reverse-modern-app+bridge+legacy-sync-0crash-lock90s.json) | [A2](../evidence/delivery/20261209T001745-reverse-modern-app+bridge+legacy-sync-0crash-lock90s.json) | [B2](../evidence/delivery/20261209T002339-reverse-modern-app+bridge+legacy-sync-0crash-lock90s.json) |
+
+What this shows:
+- **The lane no longer stalls.** Before, it processed 0.1-0.2 events/s while the lock was held
+  (only events not queued behind a locked row); with P5, 20/s, the full load rate.
+- **Nothing is lost either way.** Every modern event in Kafka has an inbox outcome; every parked
+  event is in the reverse DLQ.
+- **The replay recovered almost nothing, and that is correct here.** In B2, 103 of the 105
+  replayed events failed their `base_version` check again. The legacy table says why: 850 of
+  rows 1..1000 carry a legacy write stamped 16:25 UTC, inside the hold (16:24:39-16:26:09).
+  `updated_at` is the transaction's start: a batch-job chunk on the low ids started during the
+  hold, waited on the same lock (the batch job has no lock timeout; P4) and committed when it was
+  released. The parked modern writes were made on
+  versions legacy then changed, so they are real conflicts, and the replay parked them again
+  instead of overwriting the batch job's changes. A lock with no competing legacy writer behind it
+  would replay cleanly (`tests/test_reverse_lane.py` covers both paths); that case was not run live.
+- **A stall makes conflicts.** A parked 475 conflicts, A2 only 15: when the batch job ran relative
+  to the stall differs between runs, and a stalled lane holds modern writes back while legacy
+  moves on.
+
+Two problems the first runs found, both fixed before the table above:
+1. **An unbounded replay.** The first version replayed every parked `write_conflict` in the DLQ:
+   90,557 messages from days of earlier tests
+   ([evidence](../evidence/delivery/20261208T221843-reverse-modern-app+bridge+legacy-sync-0crash-lock90s.json)).
+   A real conflict is parked again by its replay, so the replayer could also pick it up again.
+   The replay is now bounded to messages parked before it started, and `--since` limits it to an
+   incident. After that run the monitor counted 4,735 diverged records and conflicts kept arriving
+   with no test load (a later run in that state:
+   [1,100 conflicts](../evidence/delivery/20261208T234312-reverse-modern-app+bridge+legacy-sync-0crash-lock90s.json));
+   the stack was wiped and the runs above were made on a fresh one. Why that replay diverged the
+   records is not isolated (BACKLOG).
+2. **A selector does not see a deep queue.** In B the replay moved 0: ActiveMQ Classic matches a
+   selector only against the messages a queue has paged in (200 by default), and A's 475
+   re-parked conflicts were at the head. A probe (500 non-matching messages, then 5 matching) got
+   0 of 5 with the default and 5 of 5 after the DLQs were given `maxPageSize` 100,000
+   (`infra/activemq/activemq.xml`). B2, with A2's re-parked messages ahead, moved all 105.
+
+Not measured: a stale lock with no legacy writer queued behind it, live; lock timeouts other than
+200 ms; the lane under kills and a stale lock at once. Before the reset, an A run on the older
+state: 0.21 events/s while held, 33 conflicts
+([evidence](../evidence/delivery/20261208T221355-reverse-modern-app+bridge+legacy-sync-0crash-lock90s.json)).
+
 ## 9. Observability: end-to-end lag next to CDC lag (P3, verified 2026-12-07)
 
 `docker compose --profile apps --profile observability up -d`, then the S01 injector with a smaller

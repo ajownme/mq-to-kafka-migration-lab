@@ -96,15 +96,16 @@ class ReverseReconciliation:
     The inbox holds one row per processed event_id with its first outcome (applied, conflict,
     missing, stale, ...), written in the same transaction as the effect. An event in Kafka with no
     inbox row never reached the legacy side: lost in the bridge's reverse lane, ActiveMQ, or
-    legacy-sync. Conflicts are parked in the reverse DLQ before their transaction commits, so the
-    DLQ must have grown by at least the number of conflicts (more if a crash duplicated one)."""
+    legacy-sync. Conflicts and lock timeouts (P5) are parked in the reverse DLQ before their
+    transaction commits, so the DLQ must have grown by at least their number (more if a crash
+    duplicated one)."""
     kafka_events: int               # distinct modern events published in the test window
     kafka_duplicates: int           # extra copies in Kafka (relay re-published after a crash)
     processed: int                  # distinct events with an inbox row
     lost: int                       # in Kafka, never processed by legacy-sync
     outcomes: dict                  # inbox outcome -> count
     dlq_growth: int                 # reverse DLQ depth after - before
-    dlq_short: int                  # parked outcomes (conflict) the DLQ growth does not cover
+    dlq_short: int                  # parked outcomes (conflict, lock_timeout) the DLQ growth does not cover
     outbox_left: int                # committed modern writes still unpublished after the drain
 
     @property
@@ -119,7 +120,7 @@ def reconcile_reverse(kafka_ids: list[str], inbox: dict[str, str], dlq_growth: i
                       outbox_left: int) -> ReverseReconciliation:
     distinct = set(kafka_ids)
     outcomes = Counter(inbox[i] for i in distinct if i in inbox)
-    parked = outcomes.get("conflict", 0)
+    parked = outcomes.get("conflict", 0) + outcomes.get("lock_timeout", 0)   # both go to the DLQ
     return ReverseReconciliation(len(distinct), len(kafka_ids) - len(distinct),
                                  sum(i in inbox for i in distinct),
                                  sum(i not in inbox for i in distinct), dict(sorted(outcomes.items())),

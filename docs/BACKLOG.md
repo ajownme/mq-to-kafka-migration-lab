@@ -49,14 +49,22 @@ moved to [ai-incident-triage-agents](https://github.com/ajownme/ai-incident-tria
 - [x] **P4. S04 lock-wait magnitude** (2026-12-08): real, and it is the batch job (no
       `lock_timeout`, first chunk always on the locked ids), confirmed live. Fixed `top_writer`
       counting lock-blocked sessions as writers. Found legacy-sync stalling the reverse lane.
+- [x] **P5. Reverse lane behind a stale lock** (2026-12-09): 200 ms `lock_timeout`, park as
+      `lock_timeout`, ordered replay (`migration-lab replay-reverse-dlq`, bounded in time). A 90 s
+      lock on 1,000 rows: 0.1-0.2 -> 20 events/s while held, 0 lost (RESULTS 7b). Also fixed:
+      DLQ selectors could not see past 200 paged-in messages (broker policy).
 - [x] **Crash-test spread** (2026-12-08): 3 runs each, forward and reverse lane: 0 lost in all
       (RESULTS 6e).
 
 ## Next
-- [ ] **Reverse lane behind a stale lock.** legacy-sync has no `lock_timeout`, so one locked
-      legacy row stalls every modern -> legacy event (RESULTS 1, P4). Options: a lock timeout plus
-      a per-record retry queue (keeps per-key order, frees the others), or parking with a
-      `lock_timeout` error class. Add it to S04's expected signature.
+- [ ] **Why did the unbounded replay diverge 4,735 records?** (RESULTS 7b, problem 1.) The inbox
+      shows no outcomes for the 90k replayed messages, the bridge's reverse relay restarted
+      ("no broker receipt"), and afterwards nearly every modern write conflicted. Reproduce on a
+      fresh stack with a deep DLQ before trusting a large replay.
+- [ ] **Bridge reverse relay exits on a missing broker receipt** (8 restarts over a day, 2 during
+      the P5 runs). It recovers through the restart policy; find out why the receipt is missing.
+- [ ] **Stale lock with no queued legacy writer, live:** the clean replay path (P5) is covered by
+      unit tests only.
 - [ ] **Stale-write prevention / ownership policy.** B13 detects and parks conflicts; avoiding
       them needs a per-record or per-field owner, or modern writes gated on forward-lane lag.
 - [ ] **Repeat live runs** (3x per scenario, ~10 h) for spread, then release `data-v1.2` (adds

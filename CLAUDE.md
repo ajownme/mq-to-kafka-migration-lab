@@ -30,6 +30,8 @@ python scripts/record_live.py [S01 S05-A ...]      # live snapshots, ~3.5 h for 
 python scripts/compare_live.py                     # live vs synthetic table
 python scripts/delivery_test.py [--targets activemq,kafka --backlog 8 --persistent]   # crash test, ~7 min
 python scripts/reverse_crash_test.py              # B13: reverse lane under kills, ~6 min
+python scripts/reverse_crash_test.py --crashes 0 --hold-lock 90 --replay   # P5: stale lock, ~9 min
+migration-lab replay-reverse-dlq [--classes lock_timeout,write_conflict] [--since TS]   # operator action
 python scripts/mq_persistence_probe.py [--persistent]   # does a queued message survive a broker restart
 python scripts/package_data.py 1.1                 # dataset release -> dist/
 ```
@@ -46,5 +48,5 @@ make, see `docs/SETUP.md`.
 - New signal or fact: add it to the taxonomy first (`test_scenarios.py` enforces this).
 
 ## Current focus
-`docs/BACKLOG.md`: crash-test spread, stale-write prevention, repeat live runs. Dashboards:
+`docs/BACKLOG.md`: stale-write prevention, repeat live runs (data-v1.2), the replay divergence. Dashboards:
 `--profile observability` (edit `scripts/gen_dashboard.py`, never the generated JSON).

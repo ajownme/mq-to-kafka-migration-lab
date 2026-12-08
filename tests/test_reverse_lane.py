@@ -79,8 +79,9 @@ class FakeLegacyDb:
     """Holds {entity: (version, origin)} and the inbox; raises CheckViolation for status
     'archived'. transaction() rolls both back on an exception, like Postgres."""
 
-    def __init__(self, rows, fail_outcome_once=False):
+    def __init__(self, rows, fail_outcome_once=False, locked=None):
         self.rows, self.inbox = dict(rows), {}
+        self.locked = dict(locked or {})          # entity -> lock timeouts still to raise
         self.closed = self.broken = False
         self.fail_outcome_once = fail_outcome_once
         self._result = None
@@ -96,7 +97,8 @@ class FakeLegacyDb:
 
     def execute(self, sql, params=()):
         if sql.startswith("INSERT INTO reverse_inbox"):
-            new = params[0] not in self.inbox
+            new = params[0] not in self.inbox or (
+                "DO UPDATE" in sql and self.inbox[params[0]] in ("lock_timeout", "conflict"))
             if new:
                 self.inbox[params[0]] = "processing"
             self._result = (params[0],) if new else None
@@ -107,6 +109,9 @@ class FakeLegacyDb:
             self.inbox[params[1]] = params[0]
         elif sql.startswith("UPDATE records"):
             version, payload, entity, guard = params
+            if self.locked.get(entity, 0) > 0:
+                self.locked[entity] -= 1
+                raise psycopg.errors.LockNotAvailable("canceling statement due to lock timeout")
             if json.loads(payload).get("status") == "archived":
                 raise psycopg.errors.CheckViolation("legacy_status_rule")
             cur = self.rows.get(entity)
@@ -164,9 +169,10 @@ def test_redelivery_is_a_duplicate_by_event_id():
 
 
 class Frame:
-    def __init__(self, ev, msg_id="m1"):
+    def __init__(self, ev, msg_id="m1", replayed=False):
         self.body = json.dumps(ev)
-        self.headers = {"message-id": msg_id, "subscription": "1"}
+        self.headers = {"message-id": msg_id, "subscription": "1"} | (
+            {"replayed": "true"} if replayed else {})
 
 
 def test_legacy_sync_dead_letters_a_business_rule_rejection_and_acks_it():
@@ -213,3 +219,82 @@ def test_crash_between_dead_letter_and_commit_duplicates_the_dead_letter_never_l
     sync.on_message(Frame(v2("rec-1", 4, 3)))
     assert not sync.failed and conn.acked == ["m1"]
     assert [h["error_class"] for _, _, h in conn.sent] == ["write_conflict", "write_conflict"]
+
+
+# ---- P5: stale lock ------------------------------------------------------------------------
+
+def _sync(db, conn=None):
+    return Sync(conn or FakeStomp(), db, reconnect=lambda: db, lock_retries=1, lock_backoff_s=0)
+
+
+def test_a_lock_that_clears_within_the_retry_applies_normally():
+    db = FakeLegacyDb({"rec-1": (3, "legacy")}, locked={"rec-1": 1})
+    sync = _sync(db)
+    sync.on_message(Frame(v2("rec-1", 4, 3)))
+    assert sync.conn.sent == [] and sync.counts["applied"] == 1
+    assert db.rows["rec-1"] == (4, "modern")
+
+
+def test_a_stale_lock_parks_the_event_and_the_lane_moves_on():
+    db = FakeLegacyDb({"rec-1": (3, "legacy"), "rec-2": (7, "legacy")}, locked={"rec-1": 99})
+    sync = _sync(db)
+    blocked, other = v2("rec-1", 4, 3), v2("rec-2", 8, 7)
+    sync.on_message(Frame(blocked, "m1"))
+    sync.on_message(Frame(other, "m2"))
+    assert not sync.failed and sync.conn.acked == ["m1", "m2"]
+    assert [h["error_class"] for _, _, h in sync.conn.sent] == ["lock_timeout"]
+    assert db.inbox[blocked["event_id"]] == "lock_timeout" and db.rows["rec-1"] == (3, "legacy")
+    assert db.rows["rec-2"] == (8, "modern")                 # the next record is not held up
+    assert sync.counts["lock_timeout"] == 1 and sync.counts["applied"] == 1
+
+
+def test_redelivery_of_a_parked_event_is_a_duplicate_but_its_replay_applies():
+    db = FakeLegacyDb({"rec-1": (3, "legacy")}, locked={"rec-1": 2})
+    sync = _sync(db)
+    ev = v2("rec-1", 4, 3)
+    sync.on_message(Frame(ev, "m1"))                           # parked: lock_timeout
+    sync.on_message(Frame(ev, "m2"))                           # broker redelivery
+    assert sync.counts["duplicate"] == 1 and db.rows["rec-1"] == (3, "legacy")
+    sync.on_message(Frame(ev, "m3", replayed=True))            # lock gone, operator replays
+    assert db.rows["rec-1"] == (4, "modern") and db.inbox[ev["event_id"]] == "applied"
+    sync.on_message(Frame(ev, "m4", replayed=True))            # replaying twice is harmless
+    assert sync.counts["duplicate"] == 2
+
+
+def test_replaying_a_parked_chain_in_order_applies_it_and_a_real_conflict_stays_parked():
+    """rec-1 is locked while modern writes 3->4 then 4->5: the first is parked lock_timeout, the
+    second fails base_version (legacy still at 3) and is parked as a conflict. Replayed in DLQ
+    order, both apply. rec-2 had a real concurrent legacy write: its replay is parked again."""
+    db = FakeLegacyDb({"rec-1": (3, "legacy"), "rec-2": (5, "legacy")}, locked={"rec-1": 2})
+    sync = _sync(db)
+    e1, e2, real = v2("rec-1", 4, 3), v2("rec-1", 5, 4), v2("rec-2", 5, 4)
+    for i, ev in enumerate([e1, e2, real]):
+        sync.on_message(Frame(ev, f"m{i}"))
+    assert [h["error_class"] for _, _, h in sync.conn.sent] == ["lock_timeout", "write_conflict",
+                                                                "write_conflict"]
+    replay = FakeStomp()
+    sync.conn = replay
+    for i, ev in enumerate([e1, e2, real]):
+        sync.on_message(Frame(ev, f"r{i}", replayed=True))
+    assert db.rows["rec-1"] == (5, "modern")
+    assert db.rows["rec-2"] == (5, "legacy")                    # never overwritten
+    assert [h["error_class"] for _, _, h in replay.sent] == ["write_conflict"]
+    assert db.inbox[real["event_id"]] == "conflict"
+
+
+def test_replay_moves_parked_events_back_in_order_marked_as_replays():
+    from migration_lab.replay import QUEUE, Replayer, selector
+    conn = FakeStomp()
+    r = Replayer(conn)
+    for i, cls in enumerate(["lock_timeout", "write_conflict"]):
+        f = Frame(v2(f"rec-{i}", 2, 1), f"d{i}")
+        f.headers["error_class"] = cls
+        r.on_message(f)
+    assert [(d, e) for d, e, _ in conn.sent] == [(QUEUE, "rec-0"), (QUEUE, "rec-1")]
+    assert all(h["replayed"] == "true" and h["persistent"] == "true" for _, _, h in conn.sent)
+    assert conn.acked == ["d0", "d1"] and r.by_class == {"lock_timeout": 1, "write_conflict": 1}
+    assert selector(["lock_timeout", "write_conflict"]) == \
+        "error_class IN ('lock_timeout', 'write_conflict')"
+    assert selector(["lock_timeout"], before_ms=2000, since_ms=1000) ==         "error_class IN ('lock_timeout') AND JMSTimestamp >= 1000 AND JMSTimestamp < 2000"
+    with pytest.raises(ValueError):
+        selector(["x') OR 1=1 --"])

@@ -1,0 +1,59 @@
+{
+  "test": "reverse-lane crash test (B13), stale lock (P5)",
+  "started": "2026-12-08T23:43:12",
+  "args": {
+    "crashes": 0,
+    "duration": 240.0,
+    "rate": 20,
+    "targets": "modern-app,bridge,legacy-sync",
+    "seed": 7,
+    "drain_timeout": 400.0,
+    "out": "evidence/delivery",
+    "hold_lock": 90.0,
+    "lock_at": 60.0,
+    "lock_rows": 1000,
+    "replay": true
+  },
+  "crashes": [],
+  "drain_s": 37.5,
+  "reconciliation": {
+    "kafka_events": 4864,
+    "kafka_duplicates": 0,
+    "processed": 4864,
+    "lost": 0,
+    "outcomes": {
+      "applied": 3752,
+      "conflict": 1100,
+      "lock_timeout": 12
+    },
+    "dlq_growth": 1112,
+    "dlq_short": 0,
+    "outbox_left": 0,
+    "clean": true
+  },
+  "stale_lock": {
+    "rows": 1000,
+    "held_s": 90.0,
+    "processed_while_held": 1805,
+    "processed_per_s_while_held": 20.05
+  },
+  "replay": {
+    "moved": 0,
+    "by_class": {},
+    "reconciliation_after": {
+      "kafka_events": 4938,
+      "kafka_duplicates": 0,
+      "processed": 4938,
+      "lost": 0,
+      "outcomes": {
+        "applied": 3812,
+        "conflict": 1114,
+        "lock_timeout": 12
+      },
+      "dlq_growth": 1126,
+      "dlq_short": 0,
+      "outbox_left": 0,
+      "clean": true
+    }
+  }
+}

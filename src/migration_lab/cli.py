@@ -2,6 +2,7 @@
 
 gen-snapshots  deterministic synthetic snapshots for every scenario
 record         live telemetry JSONL (from the Docker stack) -> a replay snapshot
+replay-reverse-dlq  operator action: send parked reverse-lane events back, in order (P5)
 """
 from __future__ import annotations
 
@@ -48,6 +49,24 @@ def cmd_contract_check(a: argparse.Namespace) -> int:
     return 1 if rep.errors else 0
 
 
+def cmd_replay_reverse_dlq(a: argparse.Namespace) -> int:
+    import json
+    import os
+
+    import stomp
+
+    from .replay import replay
+    conn = stomp.Connection([(os.environ.get("MQ_HOST", "localhost"),
+                              int(os.environ.get("MQ_STOMP_PORT", "61613")))])
+    conn.connect(os.environ.get("MQ_USER", "admin"), os.environ.get("MQ_PASS", "admin"), wait=True)
+    try:
+        since = int(a.since * 1000) if a.since is not None else None
+        print(json.dumps(replay(conn, a.classes.split(","), a.idle, since)))
+    finally:
+        conn.disconnect()
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="migration-lab")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -68,6 +87,15 @@ def main(argv: list[str] | None = None) -> int:
 
     c = sub.add_parser("contract-check", help="schema registry: immutability, compatibility, readers")
     c.set_defaults(fn=cmd_contract_check)
+
+    rp = sub.add_parser("replay-reverse-dlq",
+                        help="send parked reverse-lane events back to legacy-sync, in order (P5)")
+    rp.add_argument("--classes", default="lock_timeout,write_conflict",
+                    help="error classes to replay (business_rule needs a data fix, not a replay)")
+    rp.add_argument("--idle", type=float, default=5.0, help="stop after this many idle seconds")
+    rp.add_argument("--since", type=float,
+                    help="unix ts: only events parked after this (the incident start)")
+    rp.set_defaults(fn=cmd_replay_reverse_dlq)
 
     a = p.parse_args(argv)
     return a.fn(a)
