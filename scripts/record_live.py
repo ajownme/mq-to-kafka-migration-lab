@@ -4,6 +4,7 @@ live stack, then bucketing the telemetry window with `migration-lab record`.
 Prereq: stack up (`make apps-up`), CDC registered, `docker` on PATH, run from the repo root.
     python scripts/record_live.py                    # all scenarios, about 3.5 hours
     python scripts/record_live.py S05-A S08          # a subset
+    python scripts/record_live.py --out snapshots-live-r2          # a repeat set (data-v1.2)
 Writes snapshots-live/<id>.json (same file names as the synthetic set) and a log line per
 scenario to snapshots-live/RECORDING.log. Then: python scripts/compare_live.py, and package a dataset
 release with python scripts/package_data.py.
@@ -53,6 +54,11 @@ PLANS = {
     "S10-A": (1200, [(120, lambda: faults.burst(300_000, 300))], {"maintenance_window": True}, True),
     # 70% of the live bridge's measured ~770 eps capacity (synthetic S10-B uses 70% of 360).
     "S10-B": (1200, [(0, lambda: ramp_and_hold(50, 540, 600))], {}, True),
+    # data-v1.2: a real fault under a benign-looking cover (maintenance window, planned batch)
+    "S11":   (1200, [(0, lambda: faults.stale_lock(1190)), (120, lambda: faults.burst(300_000, 300))],
+              {"maintenance_window": True}, True),
+    "S12":   (1200, [(120, lambda: faults.burst(300_000, 300)), (180, lambda: faults.slow_consumer(800)),
+                     (1020, faults.clear)], {"maintenance_window": True}, True),
 }
 
 
@@ -114,9 +120,14 @@ def record(sid: str) -> None:
     print(line, flush=True)
 
 
-def main(ids: list[str]) -> None:
+def main(argv: list[str]) -> None:
+    global OUT
+    if "--out" in argv:
+        i = argv.index("--out")
+        OUT = Path(argv[i + 1])
+        argv = argv[:i] + argv[i + 2:]
     OUT.mkdir(exist_ok=True)
-    for sid in ids or list(PLANS):
+    for sid in argv or list(PLANS):
         record(sid)
     reset(True)
 

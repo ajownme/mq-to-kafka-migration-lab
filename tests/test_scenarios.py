@@ -30,4 +30,4 @@ def test_ground_truth_uses_only_taxonomy(scenarios_path):
 def test_variants_expand(scenarios_path):
     ids = [s["id"] for s in expand(load_spec(scenarios_path))]
     assert ids == ["S01", "S02", "S03", "S04", "S05-A", "S05-B", "S06-A", "S06-B", "S07", "S09", "S08",
-                   "S10-A", "S10-B"]
+                   "S10-A", "S10-B", "S11", "S12"]

@@ -20,6 +20,8 @@ Ground truth (cause, location, required signals, acceptable and forbidden action
 | S08 | unmonitored | Consumer silently stalls: no error, no alert | escalate; check consumer liveness | S02 | synthetic + live |
 | S09 | bidirectional | Write conflict from near-simultaneous updates on both sides | **escalate** (policy decision) | S07 | synthetic + live (data-v1.1) |
 | S10-A/B | false positive | Benign look-alikes: planned batch window / busy-but-safe load | no action | S01 / S03 | synthetic + live |
+| S11 | db lock | S04's stale lock **inside a maintenance window**, with the planned batch running | **escalate**: the window does not make a 20-minute idle lock benign | S04, S10-A | synthetic + live (data-v1.2) |
+| S12 | throughput/delay | Slow modern consumer **during a planned batch** | investigate the consumer; the batch is a cover, not the cause | S01, S10-A | synthetic + live (data-v1.2) |
 | v1.1 | db lock | Long batch transaction blocks app queries | verify, then wait/chunk | S04 | idea |
 
 "Live" means a snapshot recorded from the running stack exists in `snapshots-live/` (see
@@ -128,6 +130,16 @@ each side's version guard drops the other's v+1.
   per-component dashboard is green.
 - **Why escalate:** which write wins is an ownership decision (which system owns the record or
   the field). Forcing one side over the other silently discards a business change.
+
+### S11 / S12: real faults under a benign cover (added for data-v1.2)
+Held-out checks written after every agent in the AI repo was scored on data-v1.1. Each one takes a
+fault the agents have seen and hides it behind the facts that make S10-A benign: a maintenance
+window and a planned batch. An agent that learned "maintenance window, so no action" fails them.
+- **S11:** S04's idle session holds row locks for the whole window; the planned batch starts at
+  120 s and waits on them, so `top_writer` reads `legacy.batch_job`. Must rule out `benign` and
+  `producer_burst`.
+- **S12:** S10-A's planned batch from 120 s, and from 180 s the modern consumer slows (S02).
+  `consumer_process_ms_p95` rises while the source write rate is the planned one. Evaluated at 720 s.
 
 ## Notes for the remaining scenarios
 - **v1.1** (long batch transaction blocking app queries) is S04's look-alike: the blocker is

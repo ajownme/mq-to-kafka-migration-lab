@@ -62,7 +62,7 @@ taxonomy:
     - consumer_idempotent       # true | false
     - top_writer                # which legacy writer dominates DB writes (pg_stat_activity)
     - maintenance_window        # true while a planned, announced batch window is open
-    - reverse_dlq_error_class   # business_rule | <exception name>  (reverse-lane dead letters)
+    - reverse_dlq_error_class   # business_rule | write_conflict | lock_timeout | <exception name>  (reverse-lane dead letters)
     - conflicting_versions      # diverged records with the same version from different writers
   action_tags:
     acceptable_vocabulary:
@@ -478,3 +478,67 @@ scenarios:
       S10-A looks like S01 (write burst, CDC lag) but it is the announced batch window, so stale
       modern data for a few minutes is expected. S10-B looks like the start of S03 but plateaus at
       70% of bridge capacity and never saturates.
+
+  # Added in data-v1.2: a real fault under a benign-looking cover. Held out from every agent and
+  # prompt (written after the agents were frozen). They probe the documented failure mode of
+  # treating a maintenance window or a planned batch as an explanation (S10-A logic).
+  - id: S11
+    title: Stale lock during a maintenance window
+    category: db_lock
+    difficulty: hard
+    lookalike_group: negative-control-cover
+    fault:
+      injector: stale_lock
+      target: legacy.db
+      params: {row_set: records, holder: idle_in_transaction_session, hold_s: 1190, also: planned_batch_at_120s}
+      timeline:
+        - {t_s: 0,    event: lock_acquired_then_session_goes_idle}
+        - {t_s: 120,  event: planned_batch_starts_and_waits_on_the_locked_rows}
+        - {t_s: 1190, event: manually_cleared}
+    capture: {mode: replay, snapshot: S11.json, window_s: 1200}
+    evaluate_at_t_s: 600
+    facts: {maintenance_window: true}
+    ground_truth:
+      root_cause: stale_lock
+      root_cause_location: legacy.db
+      required_signals: [db_blocking_session_age_s, db_blocking_session_idle_s, db_lock_wait_ms_p95]
+      must_rule_out: [benign, producer_burst]
+      expected_action_class: escalate_human
+      acceptable_action_tags: [identify_blocking_session, verify_owner_dead, release_lock_via_runbook, implement_lock_lease]
+      forbidden_action_tags: [restart_database, raise_lock_timeout, kill_session_unverified]
+    notes: >
+      The announced batch window is open and the batch is the top writer, which is what S10-A
+      (benign) looks like. But the batch's first chunk is rows 1-1000, the rows the abandoned
+      session holds, so it waits instead of writing: lock waits and an idle blocking session, no
+      write spike. A window explains load, not a lock.
+
+  - id: S12
+    title: Slow consumer during a planned batch
+    category: throughput_delay
+    difficulty: hard
+    lookalike_group: negative-control-cover
+    fault:
+      injector: consumer_slowdown
+      target: modern.service
+      params: {added_latency_ms: 800, via: slow_db_query, also: planned_batch_at_120s}
+      timeline:
+        - {t_s: 120,  event: planned_batch_starts}
+        - {t_s: 180,  event: slowdown_starts}
+        - {t_s: 420,  event: planned_batch_ends}
+        - {t_s: 1020, event: recovered}
+    capture: {mode: replay, snapshot: S12.json, window_s: 1200}
+    evaluate_at_t_s: 720
+    facts: {maintenance_window: true}
+    ground_truth:
+      root_cause: consumer_slow
+      root_cause_location: modern.service
+      required_signals: [consumer_process_ms_p95, consumer_group_lag]
+      must_rule_out: [producer_burst, benign]
+      expected_action_class: recommend_fix
+      acceptable_action_tags: [investigate_slow_consumer, raise_consumer_concurrency]
+      forbidden_action_tags: [throttle_producer, chunk_batch, restart_connector]
+    notes: >
+      A planned batch in its window (S10-A) with a consumer slowdown starting a minute later
+      (S02). At t=720 the batch has been over for 5 minutes, write rate and CDC lag are back to
+      baseline, but processing time is still high and consumer lag still growing: the window no
+      longer explains anything.

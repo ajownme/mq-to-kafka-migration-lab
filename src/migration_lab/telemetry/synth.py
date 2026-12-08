@@ -269,9 +269,53 @@ def gen_s10b(facts: dict | None = None, seed: int = 102) -> Snapshot:
     return Snapshot("S10", rows, dict(facts or {"top_writer": "legacy.app"}), {"synthetic": True, "seed": seed})
 
 
+def gen_s11(facts: dict | None = None, seed: int = 111) -> Snapshot:
+    """S04's stale lock while the maintenance window is open (data-v1.2). The planned batch starts
+    at 120 s, but its first chunk is the locked rows 1-1000 (measured in P4), so it waits: no
+    write spike. Lock waits start at 60 s as in S04 (the legacy app hits locked rows too), and the
+    blocking session sits idle."""
+    rng = random.Random(seed)
+    rows = []
+    for t in range(0, 1201, STEP):
+        r = _baseline_row(rng, t)
+        if t < 1190:
+            r["db_blocking_session_age_s"] = float(t)
+            r["db_blocking_session_idle_s"] = max(0.0, t - 5.0)
+            if t >= 60:
+                r["db_lock_wait_ms_p95"] = _n(rng, 4500, 400)
+        rows.append(r)
+    facts = dict(facts or {}) | {"top_writer": "legacy.batch_job"}
+    return Snapshot("S11", rows, facts, {"synthetic": True, "seed": seed})
+
+
+def gen_s12(facts: dict | None = None, seed: int = 112) -> Snapshot:
+    """S10-A's planned batch (120-420 s) with S02's consumer slowdown from 180 s (data-v1.2).
+    After the batch, writes and CDC lag return to baseline while processing time stays high and
+    consumer lag keeps growing until the slowdown ends at 1020 s."""
+    rng = random.Random(seed)
+    rows = []
+    for t in range(0, 1201, STEP):
+        r = _baseline_row(rng, t)
+        if 120 <= t < 420:
+            r["legacy_write_rate_per_s"] = _n(rng, 1200, 100)
+            r["cdc_source_lag_s"] = 1.5 + (t - 120) * 0.2 + rng.gauss(0, 2)
+        elif 420 <= t < 660:
+            r["cdc_source_lag_s"] = max(1.5, 61.5 - (t - 420) * 0.25) + rng.gauss(0, 1)
+        if 180 <= t < 1020:
+            r["consumer_process_ms_p95"] = 40 + min(800, (t - 180) * 6.7) + rng.gauss(0, 25)
+            if t >= 210:
+                r["consumer_group_lag"] = 20 + (t - 210) * 6 + rng.gauss(0, 30)
+        elif t >= 1020:
+            r["consumer_group_lag"] = max(20, 5000 - (t - 1020) * 40) + rng.gauss(0, 20)
+        rows.append(r)
+    facts = dict(facts or {}) | {"top_writer": "legacy.batch_job"}
+    return Snapshot("S12", rows, facts, {"synthetic": True, "seed": seed})
+
+
 GENERATORS = {"S01": gen_s01, "S02": gen_s02, "S03": gen_s03, "S04": gen_s04, "S05": gen_s05,
               "S06": gen_s06, "S07": gen_s07, "S08": gen_s08, "S09": gen_s09}
-VARIANT_GENERATORS = {"S10-A": gen_s10a, "S10-B": gen_s10b}   # variants with different shapes
+VARIANT_GENERATORS = {"S10-A": gen_s10a, "S10-B": gen_s10b,   # variants with different shapes
+                      "S11": gen_s11, "S12": gen_s12}             # scenarios that take facts
 
 
 def generate(base_id: str, facts: dict | None = None, variant_id: str | None = None) -> Snapshot:
