@@ -131,3 +131,10 @@ def test_batch_isolates_a_bad_row_and_still_applies_the_rest():
 def pytest_fail():
     import pytest
     pytest.fail("must not reconnect on a healthy connection")
+
+
+def test_a_slow_consumer_fetches_only_what_it_can_apply_in_about_five_seconds():
+    from migration_lab.services.modern_service import BATCH, fetch_size
+    assert fetch_size(0) == BATCH
+    assert fetch_size(800) == 6          # S02: ~4.8 s per loop, not 400 s
+    assert fetch_size(1) == BATCH and fetch_size(60_000) == 1

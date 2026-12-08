@@ -15,8 +15,8 @@ This is a practical checklist, not legal advice. When in doubt, ask a lawyer or 
 
 ## Repo hygiene
 - [x] Run a secrets scan; `.env` is ignored, `.env.example` has no real keys.
-- [ ] Remove `# UNVERIFIED` markers only for things that have actually been run.
+- [x] Remove `# UNVERIFIED` markers only for things that have actually been run (none left in `src/` or `docs/`, 2026-12-09).
 - [x] `README.md` status table matches reality.
 - [x] Pick a license (MIT or Apache-2.0 are common) and add `LICENSE`.
 - [x] CI is green on GitHub.
-- [ ] Fresh-clone test: `git clone`, `make install`, `make test`, `make snapshots` work in under 5 minutes.
+- [x] Fresh-clone test (2026-12-09, Windows, no make): `git clone`, `pip install -e ".[dev,services]"`, `pytest -q` (73 passed), `migration-lab contract-check`, `migration-lab gen-snapshots`. Install time was not measured. With `.[dev]` alone, `tests/test_contract.py` fails to import (`psycopg`): use the documented install.

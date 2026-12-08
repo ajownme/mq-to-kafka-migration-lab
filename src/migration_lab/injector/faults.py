@@ -70,7 +70,20 @@ def resync() -> int:
     """Lab reset, not a fault and not something an agent may do: make every modern record match
     the legacy one (version, last writer), so one scenario's divergence (S07, S09) does not leak
     into the next recording. Run it with the modern app stopped and the reverse lane drained
-    (record_live.py does). Returns the number of records changed."""
+    (record_live.py does). Returns the number of records changed. The modern consumer keeps
+    applying batches meanwhile, so the bulk UPDATE can deadlock with it: retry (data-v1.2
+    recording, 2026-12-09, a deadlock here stopped the run)."""
+    import psycopg
+    for attempt in range(5):
+        try:
+            return _resync()
+        except psycopg.errors.DeadlockDetected:
+            print(f"resync: deadlock with the consumer, retry {attempt + 1}", flush=True)
+            time.sleep(5)
+    return _resync()
+
+
+def _resync() -> int:
     import psycopg
     modern_dsn = os.environ.get("MODERN_DSN_HOST", "postgresql://modern:modern@localhost:5434/modern")
     with psycopg.connect(LEGACY_DSN) as leg, psycopg.connect(modern_dsn) as mod:

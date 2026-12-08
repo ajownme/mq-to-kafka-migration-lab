@@ -126,6 +126,16 @@ def apply_batch(db, sql: str, rows: list[tuple], reconnect, before_each=lambda: 
     return db, errors, ms
 
 
+def fetch_size(extra_latency_ms: float, budget_ms: float = 5000) -> int:
+    """Events to fetch per loop: a full batch, or with a per-event delay (the S02 slow consumer)
+    only what can be applied in about budget_ms. A 500-event batch at 800 ms/event took ~400 s:
+    no telemetry for that long (the slow consumer went dark) and past Kafka's 300 s
+    max.poll.interval.ms. Found while recording data-v1.2."""
+    if extra_latency_ms <= 0:
+        return BATCH
+    return max(1, min(BATCH, int(budget_ms // extra_latency_ms)))
+
+
 def consumer_lag(c: Consumer) -> float:
     # cached=False: cached watermarks only advance while fetching, so a paused (stalled)
     # consumer would otherwise report a flat lag while the topic keeps growing.
@@ -173,11 +183,13 @@ def main() -> None:
     while True:
         # S08 stall: pause fetching but keep polling, so the consumer stays in its group (no
         # rebalance, no error) while lag grows: a stuck pipeline nobody is alerted about.
-        stall = read_control().get("stall", False)
+        loop_ctl = read_control()
+        stall = loop_ctl.get("stall", False)
         if stall != paused and c.assignment():
             (c.pause if stall else c.resume)(c.assignment())
             paused = stall
-        msgs = [m for m in c.consume(num_messages=BATCH, timeout=1.0) if not m.error()]
+        msgs = [m for m in c.consume(num_messages=fetch_size(loop_ctl.get("extra_latency_ms", 0)),
+                                     timeout=1.0) if not m.error()]
         if msgs:
             ctl = read_control()
             processed += len(msgs)

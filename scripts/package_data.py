@@ -24,6 +24,8 @@ def main(version: str) -> None:
                     str(out / "snapshots")], check=True, cwd=ROOT, stdout=subprocess.DEVNULL)
     shutil.copy(ROOT / "scenarios" / "incident-scenarios.yaml", out)
     shutil.copytree(ROOT / "snapshots-live", out / "snapshots-live")
+    if (ROOT / "snapshots-live-r2").is_dir():           # second live recording set (data-v1.2)
+        shutil.copytree(ROOT / "snapshots-live-r2", out / "snapshots-live-r2")
     commit = subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True,
                             cwd=ROOT, check=True).stdout.strip()
     files = sorted(p for p in out.rglob("*") if p.is_file())
